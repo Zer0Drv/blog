@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/Zer0Drv/blog/actions/workflows/ci.yml/badge.svg)](https://github.com/Zer0Drv/blog/actions/workflows/ci.yml)
 [![CD](https://github.com/Zer0Drv/blog/actions/workflows/cd.yml/badge.svg)](https://github.com/Zer0Drv/blog/actions/workflows/cd.yml)
+[![SonarQube Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=Zer0Drv_blog&metric=alert_status)](https://sonarcloud.io/dashboard?id=Zer0Drv_blog&branch=main)
 
 [后端 Wiki](https://github.com/Zer0Drv/blog/wiki)
 
