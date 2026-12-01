@@ -16,3 +16,5 @@ jobs:
           fail-on-severity: high
           fail-on-scopes: runtime, development, unknown
           license-check: false
+          # GitHub can submit the Maven snapshot after the review starts.
+          retry-on-snapshot-warnings: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
