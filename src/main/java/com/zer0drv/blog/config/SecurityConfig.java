@@ -84,6 +84,8 @@ public class SecurityConfig {
                         // 服务层 CaptchaGuard 限流防爆破；单段路径参数，不与 /articles 新建冲突
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 "/articles/*/password").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                "/articles/*/analytics-view").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/subscriptions/unsubscribe").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 "/articles/**", "/comments/**", "/tags/**", "/categories/**").permitAll()

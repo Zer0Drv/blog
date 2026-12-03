@@ -3,7 +3,7 @@
  *
  * <p>约束：
  * <ul>
- *   <li>本包只允许出现接口、record 与契约枚举（ArticleStatus 于 issue #34 第六步
+ *   <li>本包提供接口、record 与契约枚举（ArticleStatus 于 issue #34 第六步
  *       自 article.enums 上移，外模块状态校验 / 写操作的契约类型；Visibility 于
  *       issue #15 新增，口令保护 / 私密可见性级别的契约枚举），禁止任何
  *       MyBatis-Plus 类型——外模块单测
@@ -14,8 +14,8 @@
  *       管理端统计口径（仅 status=PUBLISHED、无 publish_time 条件）与可见性谓词
  *       语义刻意分离，独立承载于
  *       {@link com.zer0drv.blog.article.api.ArticleStatsPort}（issue #34 第五步）；</li>
- *   <li>文章实体 / 逻辑删除 SQL 等实现细节留在
- *       article 内部包，不出现在本包签名中。</li>
+ *   <li>文章实体与持久化实现留在 article 内部包。原生聚合查询复用
+ *       {@link com.zer0drv.blog.article.api.PublicArticleVisibility} 的公开文章谓词。</li>
  * </ul>
  */
 package com.zer0drv.blog.article.api;

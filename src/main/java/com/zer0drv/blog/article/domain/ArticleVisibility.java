@@ -2,6 +2,7 @@ package com.zer0drv.blog.article.domain;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.zer0drv.blog.article.api.ArticleStatus;
+import com.zer0drv.blog.article.api.PublicArticleVisibility;
 import com.zer0drv.blog.article.api.Visibility;
 
 import java.time.Clock;
@@ -48,9 +49,7 @@ public final class ArticleVisibility {
      * 原生 SQL 可见性片段（编译期常量，供 Mapper 注解拼接）。
      * 注解 SQL 绕过 MP 逻辑删除拦截，故显式带上 {@code deleted = 0}。
      */
-    public static final String SQL =
-            "status = 'PUBLISHED' AND publish_time IS NOT NULL AND publish_time <= NOW() AND deleted = 0"
-                    + " AND visibility = 'PUBLIC'";
+    public static final String SQL = PublicArticleVisibility.SQL;
 
     private ArticleVisibility() {
     }

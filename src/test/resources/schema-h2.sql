@@ -488,3 +488,19 @@ CREATE TABLE IF NOT EXISTS article_series_item (
     UNIQUE(series_id,position),
     INDEX idx_series_item_article(article_id)
 );
+
+CREATE TABLE IF NOT EXISTS content_analytics_view_day (
+    `day` DATE NOT NULL,
+    article_id BIGINT NOT NULL,
+    source_domain VARCHAR(253) NOT NULL,
+    views BIGINT NOT NULL,
+    unique_article_views BIGINT NOT NULL,
+    PRIMARY KEY (`day`, article_id, source_domain)
+);
+
+CREATE TABLE IF NOT EXISTS content_analytics_search_day (
+    `day` DATE NOT NULL,
+    term VARCHAR(64) NOT NULL,
+    hits BIGINT NOT NULL,
+    PRIMARY KEY (`day`, term)
+);
