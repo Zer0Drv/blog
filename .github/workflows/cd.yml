@@ -205,6 +205,8 @@ jobs:
            (needs.gate.outputs.rollback == 'false' && needs.ci.result == 'success' && needs.image.result == 'success' && needs.image.outputs.tag != '')) }}
     runs-on: self-hosted
     environment: production
+    outputs:
+      smoke_evidence: ${{ steps.collect_evidence.outputs.report }}
     defaults:
       run:
         # shell: bash 会解析到 C:\Windows\System32\bash.exe（WSL），不认 Windows 路径；
@@ -286,24 +288,50 @@ jobs:
           echo "backend health check timeout"; exit 1
 
       - name: 发布或回滚后的实际网关验证
+        id: gateway_smoke
         env:
           GATEWAY_URL: ${{ vars.GATEWAY_URL || 'http://localhost' }}
           RELEASE_SHA: ${{ steps.certified.outputs.sha || github.sha }}
         run: |
+          report="$RUNNER_TEMP/backend-gateway-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
           frontend_sha=$(curl -fsS "$GATEWAY_URL/release.json" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).sha')
           node "$GITHUB_WORKSPACE/frontend-tools/.github/scripts/deployment-evidence.mjs" \
-            "$GATEWAY_URL" "$frontend_sha" > "$RUNNER_TEMP/backend-gateway-$GITHUB_RUN_ID.json"
-          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.backend.revision!==process.env.RELEASE_SHA) process.exit(1)' "$RUNNER_TEMP/backend-gateway-$GITHUB_RUN_ID.json"
-          cat "$RUNNER_TEMP/backend-gateway-$GITHUB_RUN_ID.json" >> "$GITHUB_STEP_SUMMARY"
+            "$GATEWAY_URL" "$frontend_sha" > "$report"
+          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.backend.revision!==process.env.RELEASE_SHA) process.exit(1)' "$report"
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: backend-gateway-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/backend-gateway-${{ github.run_id }}.json
-          retention-days: 90
-          if-no-files-found: warn
+      - name: 传递网关冒烟报告
+        id: collect_evidence
+        if: always() && !cancelled() && (steps.gateway_smoke.outcome == 'success' || steps.gateway_smoke.outcome == 'failure')
+        run: |
+          report="$RUNNER_TEMP/backend-gateway-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+          test -s "$report"
+          encoded=$(node -p 'require("node:fs").readFileSync(process.argv[1]).toString("base64")' "$report")
+          printf 'report=%s\n' "$encoded" >> "$GITHUB_OUTPUT"
 
       - name: 释放现场操作锁
         if: always() && steps.deployment_lock.outcome == 'success'
         run: node "$GITHUB_WORKSPACE/release-tools/deploy/deployment-lock.mjs" release "blog-${{ github.run_id }}-${{ github.run_attempt }}"
+
+  # 托管 runner 负责上传报告，重跑此 job 可以复用部署结果。
+  evidence:
+    needs: deploy
+    if: always() && !cancelled() && (needs.deploy.result == 'success' || needs.deploy.outputs.smoke_evidence != '')
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: 还原网关冒烟报告
+        env:
+          REPORT: ${{ needs.deploy.outputs.smoke_evidence }}
+        run: |
+          report="backend-gateway-$GITHUB_RUN_ID.json"
+          printf '%s' "$REPORT" | base64 --decode > "$report"
+          test -s "$report"
+
+      - name: 保存网关冒烟证据
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-gateway-${{ github.sha }}-${{ github.run_attempt }}
+          path: backend-gateway-${{ github.run_id }}.json
+          retention-days: 90
+          if-no-files-found: error

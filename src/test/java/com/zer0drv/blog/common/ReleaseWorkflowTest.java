@@ -9,6 +9,7 @@ import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -61,6 +62,77 @@ class ReleaseWorkflowTest {
         assertPinnedCheckout(job("image"));
         Map<?, ?> ciTriggers = map(workflow("ci").get(true));
         assertFalse(map(ciTriggers.get("push")).containsKey("paths"), "A called release CI must remain complete");
+    }
+
+    @Test
+    void gatewayEvidenceUploadsOnAHostedRunnerWithoutProductionAccess() throws IOException {
+        Map<?, ?> deploy = job("deploy");
+        Map<?, ?> evidence = job("evidence");
+        List<Map<?, ?>> deploySteps = steps(deploy);
+        Map<?, ?> smoke = stepWithId(deploy, "gateway_smoke");
+        Map<?, ?> collect = stepWithId(deploy, "collect_evidence");
+        assertEquals("self-hosted", deploy.get("runs-on"));
+        assertFalse(deploySteps.stream().anyMatch(ReleaseWorkflowTest::uploadsArtifact));
+        assertFalse(smoke.containsKey("continue-on-error"));
+        assertTrue(deploySteps.indexOf(collect) > deploySteps.indexOf(smoke));
+        String collectCondition = collect.get("if").toString();
+        assertTrue(collectCondition.contains("always()"));
+        assertTrue(collectCondition.contains("!cancelled()"));
+        assertTrue(collectCondition.contains("steps.gateway_smoke.outcome == 'failure'"));
+        assertEquals("${{ steps.collect_evidence.outputs.report }}", map(deploy.get("outputs")).get("smoke_evidence"));
+
+        assertNeeds(evidence, "deploy");
+        assertEquals("ubuntu-latest", evidence.get("runs-on"));
+        assertEquals(Map.of(), evidence.get("permissions"));
+        assertFalse(evidence.containsKey("environment"));
+        assertFalse(evidence.containsKey("continue-on-error"));
+        String evidenceCondition = evidence.get("if").toString();
+        assertTrue(evidenceCondition.contains("always()"));
+        assertTrue(evidenceCondition.contains("!cancelled()"));
+        assertTrue(evidenceCondition.contains("needs.deploy.result == 'success'"));
+        assertTrue(evidenceCondition.contains("needs.deploy.outputs.smoke_evidence != ''"));
+        assertEquals("${{ needs.deploy.outputs.smoke_evidence }}", map(restoreStep(evidence).get("env")).get("REPORT"));
+        Map<?, ?> upload = steps(evidence).stream().filter(ReleaseWorkflowTest::uploadsArtifact).findFirst().orElseThrow();
+        assertFalse(upload.containsKey("continue-on-error"));
+        Map<?, ?> artifact = map(upload.get("with"));
+        assertEquals("backend-gateway-${{ github.sha }}-${{ github.run_attempt }}", artifact.get("name"));
+        assertTrue(artifact.get("path").toString().endsWith("backend-gateway-${{ github.run_id }}.json"));
+        assertEquals(90, artifact.get("retention-days"));
+        assertEquals("error", artifact.get("if-no-files-found"));
+    }
+
+    @Test
+    void hostedEvidenceRetryRestoresTheExactReportWithoutTheDeploymentWorkspace() throws Exception {
+        assumeTrue(run("command -v node >/dev/null", Map.of()) == 0, "Node is required for the evidence shell fixture");
+        String collect = stepWithId(job("deploy"), "collect_evidence").get("run").toString();
+        String restore = "cd \"$HOSTED_DIRECTORY\"\n" + restoreStep(job("evidence")).get("run");
+        Path producer = Files.createDirectory(temporary.resolve("producer workspace"));
+        Path hosted = Files.createDirectory(temporary.resolve("hosted attempt 2"));
+        Path output = producer.resolve("job-output");
+        byte[] report = """
+                {
+                  "ok": false,
+                  "error": "网关冒烟未通过"
+                }
+                """.getBytes(StandardCharsets.UTF_8);
+        Files.write(producer.resolve("backend-gateway-123-1.json"), report);
+        int collected = run(collect, Map.of("GITHUB_RUN_ID", "123", "GITHUB_RUN_ATTEMPT", "1",
+                "RUNNER_TEMP", shellPath(producer), "GITHUB_OUTPUT", shellPath(output)));
+        assertEquals(0, collected, Files.readString(temporary.resolve("log")));
+        List<String> outputs = Files.readAllLines(output);
+        assertEquals(1, outputs.size());
+        assertTrue(outputs.getFirst().matches("report=[A-Za-z0-9+/]+={0,2}"));
+
+        String payload = outputs.getFirst().substring("report=".length());
+        int restored = run(restore, Map.of("GITHUB_RUN_ID", "123", "GITHUB_RUN_ATTEMPT", "2", "REPORT", payload,
+                "RUNNER_TEMP", shellPath(hosted), "HOSTED_DIRECTORY", shellPath(hosted)));
+        assertEquals(0, restored, Files.readString(temporary.resolve("log")));
+        assertArrayEquals(report, Files.readAllBytes(hosted.resolve("backend-gateway-123.json")));
+        for (String invalid : List.of("", "not base64!")) {
+            Path rejected = Files.createTempDirectory(temporary, "hosted rejected-");
+            assertNotEquals(0, run(restore, Map.of("GITHUB_RUN_ID", "123", "GITHUB_RUN_ATTEMPT", "3", "REPORT", invalid,
+                    "RUNNER_TEMP", shellPath(rejected), "HOSTED_DIRECTORY", shellPath(rejected))));
+        }
     }
 
     @ParameterizedTest
@@ -147,6 +219,23 @@ class ReleaseWorkflowTest {
     private static void assertNeeds(Map<?, ?> job, String... required) {
         List<?> dependencies = job.get("needs") instanceof List<?> list ? list : List.of(job.get("needs"));
         assertTrue(dependencies.containsAll(List.of(required)));
+    }
+
+    private static List<Map<?, ?>> steps(Map<?, ?> job) {
+        return ((List<?>) job.get("steps")).stream().map(ReleaseWorkflowTest::map).toList();
+    }
+
+    private static Map<?, ?> stepWithId(Map<?, ?> job, String id) {
+        return steps(job).stream().filter(step -> id.equals(step.get("id"))).findFirst().orElseThrow();
+    }
+
+    private static Map<?, ?> restoreStep(Map<?, ?> evidence) {
+        return steps(evidence).stream().filter(step -> step.get("env") instanceof Map<?, ?> env
+                && env.containsKey("REPORT")).findFirst().orElseThrow();
+    }
+
+    private static boolean uploadsArtifact(Map<?, ?> step) {
+        return step.get("uses") instanceof String action && action.startsWith("actions/upload-artifact@");
     }
 
     private static void assertPinnedCheckout(Map<?, ?> job) {
