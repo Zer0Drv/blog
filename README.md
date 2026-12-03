@@ -379,6 +379,7 @@ src/main/java/com/zer0drv/blog/
 | DELETE/POST | `/admin/comments/{id}` `/restore` `/force` | 逻辑删 / 恢复 / 物理删 |
 | GET/POST/DELETE | `/admin/sensitive-words[/{id}]` | 敏感词库管理 |
 | GET | `/admin/stats/overview` `/recent` | 数据总览 / 最新动态 |
+| GET | `/admin/stats/content?from=YYYY-MM-DD&to=YYYY-MM-DD` | [内容效果统计的指标、保留与验证](docs/content-analytics.md) |
 | GET/DELETE | `/admin/attachments[/{id}]` | 全量附件管理 |
 
 ## 数据库

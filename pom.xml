@@ -67,6 +67,11 @@
             <artifactId>minio</artifactId>
             <version>9.0.4</version>
         </dependency>
+        <dependency>
+            <groupId>com.google.guava</groupId>
+            <artifactId>guava</artifactId>
+            <version>33.7.2-jre</version>
+        </dependency>
         <!-- minio ≥8.6.0 的 okhttp 5.x 为 Kotlin Multiplatform 根模块（jar 内无 class，
              JVM 字节码在 okhttp-jvm）；纯 Maven 不读 Gradle Module Metadata，传递依赖落不到 okhttp-jvm，
              导致 MinioClient.builder() 编译期报 "class file for okhttp3.HttpUrl not found"。

@@ -1,5 +1,6 @@
 package com.zer0drv.blog.article.controller;
 
+import com.zer0drv.blog.article.dto.ArticleAnalyticsViewDTO;
 import com.zer0drv.blog.article.dto.ArticlePasswordDTO;
 import com.zer0drv.blog.article.dto.ArticleSaveDTO;
 import com.zer0drv.blog.article.dto.ArticleStatusDTO;
@@ -16,6 +17,7 @@ import com.zer0drv.blog.article.vo.ArticleListVO;
 import com.zer0drv.blog.article.vo.ArticleSearchResultVO;
 import com.zer0drv.blog.article.vo.ArticleVersionDetailVO;
 import com.zer0drv.blog.article.vo.ArticleVersionVO;
+import com.zer0drv.blog.common.analytics.ContentAnalyticsCapture;
 import com.zer0drv.blog.common.captcha.CaptchaGuard;
 import com.zer0drv.blog.common.captcha.CaptchaService;
 import com.zer0drv.blog.common.response.PageResult;
@@ -62,6 +64,7 @@ public class ArticleController {
     private final ArticleTransferService articleTransferService;
 
     private final CaptchaGuard captchaGuard;
+    private final ContentAnalyticsCapture analyticsCapture;
 
     /**
      * 口令访问令牌请求头（issue #15）：详情接口对 PASSWORD 文章凭它放行
@@ -108,8 +111,29 @@ public class ArticleController {
                                                     @RequestParam(required = false) Long tagId,
                                                     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate publishedFrom,
                                                     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate publishedTo,
-                                                    @RequestParam(defaultValue = "relevance") String sort) {
-        return Result.ok(articleService.search(keyword, page, size, categoryId, tagId, publishedFrom, publishedTo, sort));
+                                                    @RequestParam(defaultValue = "relevance") String sort,
+                                                    HttpServletRequest request) {
+        ArticleSearchResultVO result = articleService.search(keyword, page, size, categoryId, tagId, publishedFrom,
+                publishedTo, sort);
+        if (page == 1 && result.getTotal() == 0 && categoryId == null && tagId == null && publishedFrom == null
+                && publishedTo == null && isAnalyticsVisitor(request)) {
+            analyticsCapture.recordEmptySearch(keyword, request.getHeader(HttpHeaders.USER_AGENT));
+        }
+        return Result.ok(result);
+    }
+
+    @PostMapping(path = "/{id}/analytics-view", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Void> captureView(@PathVariable Long id, @RequestBody ArticleAnalyticsViewDTO view,
+                                            HttpServletRequest request) {
+        if (isAnalyticsVisitor(request)) {
+            analyticsCapture.recordView(id, view.firstToday(), view.referrer(), request.getHeader(HttpHeaders.USER_AGENT));
+        }
+        // Use the same response for unseen, public, and restricted IDs. The writer checks publication atomically.
+        return ResponseEntity.noContent().build();
+    }
+
+    private static boolean isAnalyticsVisitor(HttpServletRequest request) {
+        return !request.isUserInRole("ADMIN") && !request.isUserInRole("SUPER_ADMIN");
     }
 
     /**
