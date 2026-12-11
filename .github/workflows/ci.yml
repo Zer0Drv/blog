@@ -148,7 +148,23 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
       - name: Compile current backend fixture
         working-directory: .
-        run: mvn -B -DskipTests package
+        shell: bash
+        run: |
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          maven_flags=(-B -DskipTests)
+          for attempt in 1 2 3; do
+            if mvn "${maven_flags[@]}" package 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if (( attempt == 3 )) || ! grep -qE 'status code: 429([^0-9]|$)|429 Too Many Requests' "$log"; then
+              exit 1
+            fi
+            delay=$((20 * attempt))
+            printf '::warning::Maven dependency download hit HTTP 429. Retrying in %s seconds.\n' "$delay"
+            sleep "$delay"
+            maven_flags=(-B -U -DskipTests)
+          done
       - name: Browser end-to-end flows
         run: pnpm test:e2e
       - name: Clean only this run's test infrastructure
