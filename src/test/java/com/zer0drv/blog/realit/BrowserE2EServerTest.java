@@ -29,6 +29,7 @@ class BrowserE2EServerTest {
         }
         assertEquals("127.0.0.1",properties.get("server.address"));
         assertEquals("28082",properties.get("server.port"));
+        assertEquals("http://127.0.0.1:25173",properties.get("blog.cors.allowed-origins"));
         assertEquals("false",properties.get("blog.admin.bootstrap-enabled"));
         try(var context=new GenericApplicationContext()) {
             context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("browser-fixture",properties));

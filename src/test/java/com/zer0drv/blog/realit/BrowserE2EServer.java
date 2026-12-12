@@ -62,6 +62,7 @@ public final class BrowserE2EServer {
         return new String[]{
                 "--spring.config.location=classpath:/application-real-it.yaml", "--spring.profiles.active=browser-e2e",
                 "--blog.real-it.run=true", "--server.address=127.0.0.1", "--server.port=28082",
+                "--blog.cors.allowed-origins=http://127.0.0.1:25173",
                 "--spring.datasource.url=jdbc:mysql://127.0.0.1:23307/blog_it?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8",
                 "--spring.datasource.username=root", "--spring.datasource.password=blog-it-password",
                 "--spring.data.redis.host=127.0.0.1", "--spring.data.redis.port=26379", "--spring.data.redis.database=15",

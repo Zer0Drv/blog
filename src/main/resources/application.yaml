@@ -9,6 +9,9 @@ spring:
       # 否则超限请求被 multipart 解析器先拒，拿不到业务错误码
       max-file-size: 5MB
       max-request-size: 5MB
+  data:
+    redis:
+      password: ${REDIS_PASSWORD:}
   # 说明：资源服务器权限不再由 authorities-claim-name/authority-prefix 属性驱动，
   # 而由 DatabaseRoleJwtAuthenticationConverter 按 token sub 实时读库装配（角色变更即时生效）
 
@@ -57,7 +60,7 @@ blog:
   # 安全开关
   security:
     # 是否信任代理头（#4）：默认 false，客户端 IP 一律取 remoteAddr，伪造 XFF 无法绕过验证码/限流；
-    # 部署在可信反向代理后才可置 true，并建议同时配置 server.forward-headers-strategy: framework
+    # 仅限单层可信反代覆写 X-Forwarded-For，后端须禁止外部直连
     trust-proxy-headers: ${TRUST_PROXY_HEADERS:false}
     # CSRF 纵深防御（Cookie 认证后）：mutating 请求（POST/PUT/DELETE/PATCH，认证入口除外）
     # 必须携带 X-Requested-With: XMLHttpRequest 自定义头，缺失一律 403

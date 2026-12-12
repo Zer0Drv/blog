@@ -144,7 +144,7 @@
 前置：JDK 25、Maven、Docker。
 
 ```bash
-cp .env.example .env       # 填写 DB_PASSWORD / MINIO_ACCESS_KEY / MINIO_SECRET_KEY / JWT_SECRET 等
+cp .env.example .env       # 填写 DB_PASSWORD / REDIS_PASSWORD / MINIO_ACCESS_KEY / MINIO_SECRET_KEY / JWT_SECRET 等
 # JWT_SECRET 生成：openssl rand -base64 48
 docker compose up -d        # 起 MySQL 8.4（宿主 3307）+ Redis（6379）+ MinIO（9000/9001）
 export $(grep -v '^#' .env | xargs)   # 或直接 export 各变量后启动应用
@@ -154,7 +154,7 @@ mvn spring-boot:run         # 或 java -jar target/blog-0.0.1-SNAPSHOT.jar
 - 服务端口 **8082**；默认数据源 `localhost:3307/blog_dev`（账号口令由 `.env` 注入，**仓库不再内置任何默认口令/密钥**）
 - **`JWT_SECRET` 必须注入**（≥32 字节强随机值），未配置或强度不足时应用启动直接失败（fail-fast）并打印明确提示
 - **初始管理员**：启用启动引导时，若 V23 禁用了历史种子口令，则原地轮换；若无管理员，则创建初始账号：密码取 `ADMIN_INITIAL_PASSWORD`，未注入则随机生成并**仅打印一次到启动日志**，请首登后立即通过「修改密码」更换
-- **邮件 fallback**：未配置 SMTP 时验证码与通知邮件不发送；验证码仅写入 Redis（日志不再打印明文），本地联调用 `redis-cli GET blog:email-code:<scene>:<email>` 读取；接真实邮件取消 `application-dev.yaml` 中 `spring.mail.*` 注释并配置 `MAIL_USERNAME` / `MAIL_PASSWORD` 即可
+- **邮件 fallback**：未配置 SMTP 时验证码与通知邮件不发送；验证码仅写入 Redis（日志不再打印明文），本地联调使用 Redis 客户端时须通过 `REDISCLI_AUTH` 指定本机口令；接真实邮件取消 `application-dev.yaml` 中 `spring.mail.*` 注释并配置 `MAIL_USERNAME` / `MAIL_PASSWORD` 即可
 - **本地上传目录** `./uploads`（`BLOG_UPLOAD_DIR` 可覆盖，`MINIO_ENABLED=false` 时的磁盘 fallback）为运行时目录，已 gitignore 不入库
 - **MinIO 首次起容器必做一步**：`alpine/minio` 以 `100:101` 运行，而 Docker 新建命名卷属主是 `root:root` → 容器反复重启并报 `unable to create (/data/.minio.sys/tmp) file access denied`。修法（一次性，2026-10-02 实测新卷同样复现）：
   ```bash
@@ -182,6 +182,8 @@ mvn spring-boot:run         # 或 java -jar target/blog-0.0.1-SNAPSHOT.jar
 | | `DB_USERNAME` | `root` | |
 | | `DB_PASSWORD` | **无默认（必填）** | compose 与应用共用；未设置时 compose 报错拒绝启动 |
 | Redis | `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379` | |
+| | `REDIS_PASSWORD` | — | 开发与生产 Compose 必填，可用 `openssl rand -hex 32` 独立生成 |
+| 跨源访问 | `CORS_ALLOWED_ORIGINS` | 开发 `http://localhost:5173`，生产 Compose 默认仅同源 | HTTP、WebSocket 共用，逗号分隔完整来源，禁止通配符 |
 | JWT | `JWT_SECRET` | **无默认（必填）** | ≥32 字节强随机值；未配置/强度不足启动 fail-fast |
 | MinIO | `MINIO_ENABLED` | `true` | `false` 时上传回退本地磁盘（`/uploads/**`） |
 | | `MINIO_ENDPOINT` / `MINIO_PUBLIC_URL` | `http://localhost:9000` | 后者为拼返回 URL 的浏览器可达地址，生产需指向对外地址 |
@@ -200,17 +202,9 @@ mvn spring-boot:run         # 或 java -jar target/blog-0.0.1-SNAPSHOT.jar
 
 ### 反向代理部署（获取真实客户端 IP）
 
-默认配置下客户端 IP 一律取 `remoteAddr`，伪造 `X-Forwarded-For` **无法**绕过验证码与频率限制。应用部署在可信反向代理（Nginx 等）之后时才需要：
+默认只取 `remoteAddr`。随附的单层 Nginx 网关按连接来源覆写 `X-Forwarded-For`、`X-Real-IP`，清除传入的 `Forwarded`。只有外部客户端无法直连后端且网关是唯一可信入口时，才设置 `TRUST_PROXY_HEADERS=true`。无需开启 Spring 的转发头重写。若前面另有负载均衡或 CDN，须先配置并验证可信代理范围，否则网关只能看到上一级地址。
 
-```yaml
-server:
-  forward-headers-strategy: framework   # 由 Spring 统一改写 remoteAddr/X-Forwarded-*
-blog:
-  security:
-    trust-proxy-headers: true           # 或环境变量 TRUST_PROXY_HEADERS=true
-```
-
-同时确保反代覆写（而非透传）客户端发来的 `X-Forwarded-For`。即使不开该开关，登录也有按用户名维度的独立失败计数兜底。
+开发、生产 Compose 的 MySQL、Redis 和 MinIO 端口仅绑定宿主 `127.0.0.1`。生产容器 8082 也只在本机提供探针，网关仍发布 80。升级前须同步模板并设置 Redis 口令，详见[部署与备份注意事项](docs/owner-and-local-operations.md#网关与基础设施配置)。
 
 ### 业务开关（`application.yaml`）
 
