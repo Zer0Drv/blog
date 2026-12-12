@@ -52,7 +52,7 @@ public class CsrfHeaderCheckFilter extends OncePerRequestFilter {
                                     @NonNull HttpServletResponse response,
                                     @NonNull FilterChain filterChain) throws ServletException, IOException {
         if (!enabled || !MUTATING_METHODS.contains(request.getMethod())
-                || EXEMPT_PATHS.contains(request.getRequestURI())) {
+                || EXEMPT_PATHS.contains(request.getRequestURI()) || UnsubscribeRateLimitFilter.matches(request)) {
             filterChain.doFilter(request, response);
             return;
         }

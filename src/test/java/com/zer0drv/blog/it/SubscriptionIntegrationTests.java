@@ -132,6 +132,8 @@ class SubscriptionIntegrationTests extends IntegrationTestSupport {
         assertEquals("DEV", jdbcTemplate.queryForObject("SELECT mail_state FROM subscription_delivery WHERE article_id=? AND user_id=?", String.class, article, reader));
         String token = jdbcTemplate.queryForObject("SELECT article_unsubscribe_token FROM `user` WHERE id=?", String.class, reader);
         assertFalse(token.isBlank());
+        Mockito.when(redis.execute(Mockito.<org.springframework.data.redis.core.script.RedisScript<Long>>any(),
+                Mockito.eq(java.util.List.of("blog:unsubscribe:ip:127.0.0.1")))).thenReturn(1L, 2L);
         for (int attempt = 0; attempt < 2; attempt++) {
             mockMvc.perform(post("/subscriptions/unsubscribe").contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(Map.of("token", token))))
