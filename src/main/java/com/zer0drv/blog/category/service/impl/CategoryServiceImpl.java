@@ -2,8 +2,7 @@ package com.zer0drv.blog.category.service.impl;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
-import com.zer0drv.blog.article.domain.Article;
-import com.zer0drv.blog.article.mapper.ArticleMapper;
+import com.zer0drv.blog.article.api.ArticleCategoryReferences;
 import com.zer0drv.blog.category.domain.Category;
 import com.zer0drv.blog.category.dto.CategorySaveDTO;
 import com.zer0drv.blog.category.mapper.CategoryMapper;
@@ -14,9 +13,12 @@ import com.zer0drv.blog.common.response.StatusCode;
 import io.github.linpeilie.Converter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,7 +36,7 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
      */
     private static final long ROOT_PARENT_ID = 0L;
 
-    private final ArticleMapper articleMapper;
+    private final ArticleCategoryReferences articleReferences;
     private final Converter converter;
 
     @Override
@@ -64,63 +66,71 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
     }
 
     @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Long create(CategorySaveDTO dto) {
         Category category = new Category();
         category.setName(dto.getName().trim());
-        long parentId = resolveParentId(dto.getParentId(), null);
-        category.setParentId(parentId);
+        Long parent = dto.getParentId();
+        category.setParentId(parent == null || parent == ROOT_PARENT_ID
+                ? ROOT_PARENT_ID : checkedParent(lockParents(), parent, null));
         category.setSort(Objects.nonNull(dto.getSort()) ? dto.getSort() : 0);
         save(category);
         return category.getId();
     }
 
     @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void update(Long id, CategorySaveDTO dto) {
-        Category category = requireCategory(id);
-        category.setName(dto.getName().trim());
-        category.setParentId(resolveParentId(dto.getParentId(), id));
-        if (Objects.nonNull(dto.getSort())) {
-            category.setSort(dto.getSort());
+        Map<Long, Long> parents = lockParents();
+        if (!parents.containsKey(id)) {
+            throw new BusinessException(StatusCode.CATEGORY_NOT_EXIST);
         }
-        updateById(category);
+        Category change = new Category();
+        change.setId(id);
+        change.setParentId(checkedParent(parents, dto.getParentId(), id));
+        change.setName(dto.getName().trim());
+        change.setSort(dto.getSort());
+        updateById(change);
     }
 
     @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void delete(Long id) {
-        requireCategory(id);
-        long childCount = count(Wrappers.lambdaQuery(Category.class).eq(Category::getParentId, id));
+        // 分类行是引用写入与删除的互斥点。先加锁，再查询最新提交的引用，不反向锁文章行。
+        if (baseMapper.lockActiveId(id) == null) {
+            throw new BusinessException(StatusCode.CATEGORY_NOT_EXIST);
+        }
+        long childCount = count(Wrappers.lambdaQuery(Category.class)
+                .eq(Category::getParentId, id).eq(Category::getDeleted, 0));
         if (childCount > 0) {
             throw new BusinessException(StatusCode.CATEGORY_HAS_CHILDREN);
         }
-        long articleCount = articleMapper.selectCount(Wrappers.lambdaQuery(Article.class)
-                .eq(Article::getCategoryId, id));
-        if (articleCount > 0) {
+        if (articleReferences.isReferenced(id)) {
             throw new BusinessException(StatusCode.CATEGORY_HAS_ARTICLES);
         }
         removeById(id);
     }
 
-    private Category requireCategory(Long id) {
-        Category category = getById(id);
-        if (Objects.isNull(category)) {
-            throw new BusinessException(StatusCode.CATEGORY_NOT_EXIST);
+    private Map<Long, Long> lockParents() {
+        Map<Long, Long> parents = new LinkedHashMap<>();
+        for (Category category : baseMapper.lockTree()) {
+            parents.put(category.getId(), category.getParentId());
         }
-        return category;
+        return parents;
     }
 
-    /**
-     * 解析父分类：缺省 0=根；非 0 校验存在且不能是自身
-     */
-    private long resolveParentId(Long parentId, Long selfId) {
-        if (Objects.isNull(parentId) || parentId == ROOT_PARENT_ID) {
+    private static long checkedParent(Map<Long, Long> parents, Long parentId, Long selfId) {
+        if (parentId == null || parentId == ROOT_PARENT_ID) {
             return ROOT_PARENT_ID;
         }
-        if (Objects.nonNull(selfId) && parentId.equals(selfId)) {
-            throw new BusinessException(StatusCode.PARAM_INVALID.getCode(), "父分类不能是自身");
-        }
-        Category parent = getById(parentId);
-        if (Objects.isNull(parent)) {
-            throw new BusinessException(StatusCode.CATEGORY_NOT_EXIST);
+        var visited = new HashSet<Long>();
+        for (Long current = parentId; current != ROOT_PARENT_ID; current = parents.get(current)) {
+            if (current.equals(selfId) || !visited.add(current)) {
+                throw new BusinessException(StatusCode.PARAM_INVALID.getCode(), "父分类不能是自身、后代或存在循环的分类");
+            }
+            if (!parents.containsKey(current)) {
+                throw new BusinessException(StatusCode.CATEGORY_NOT_EXIST);
+            }
         }
         return parentId;
     }

@@ -30,6 +30,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -171,6 +172,52 @@ class ArticleWorkingDraftRealIT {
         assertEquals("DONE", jdbc.queryForObject("SELECT state FROM subscription_publication WHERE article_id=?", String.class, id));
         assertEquals(1L, jdbc.queryForObject("SELECT COUNT(*) FROM subscription_publication WHERE article_id=?", Long.class, id));
         assertEquals(0L, jdbc.queryForObject("SELECT COUNT(*) FROM article_working_copy WHERE article_id=?", Long.class, id));
+    }
+
+    @Test
+    void concurrentParentSwapsCommitOnlyOneDirection() throws Exception {
+        var results = compete(
+                () -> send("PUT", "/categories/" + categoryA, Map.of("name", "分类A", "parentId", categoryB), admin),
+                () -> send("PUT", "/categories/" + categoryB, Map.of("name", "分类B", "parentId", categoryA), admin));
+        assertEquals(List.of(200, 40023), results.stream().map(this::code).sorted().toList());
+        long rootId = code(results.getFirst()) == 200 ? categoryB : categoryA;
+        long childId = rootId == categoryA ? categoryB : categoryA;
+        var root = byId(ok(send("GET", "/categories", null, null)), rootId);
+        assertEquals(childId, root.path("children").get(0).path("id").asLong());
+    }
+
+    @Test
+    void concurrentCategoryDeletionAndAutosaveCannotLeaveADanglingReference() throws Exception {
+        long id = create("PUBLISHED", "PUBLIC", "生效分类", "正文", null);
+        var draft = payload(editing(id, author), "修改稿", "草稿正文");
+        draft.put("categoryId", categoryB);
+        var results = compete(
+                () -> send("PUT", "/articles/" + id + "/autosave", draft, author),
+                () -> send("DELETE", "/categories/" + categoryB, null, admin));
+        JsonNode after = editing(id, author);
+        if (code(results.getFirst()) == 200) {
+            assertCode(40037, results.getLast());
+            assertEquals(categoryB, after.path("categoryId").asLong());
+            assertEquals(prefix + "-b", after.path("categoryName").asString());
+            assertTrue(after.path("hasWorkingCopy").asBoolean());
+        } else {
+            assertCode(40031, results.getFirst());
+            assertCode(200, results.getLast());
+            assertEquals(categoryA, after.path("categoryId").asLong());
+            assertFalse(after.path("hasWorkingCopy").asBoolean());
+        }
+    }
+
+    @Test
+    void unpublishedCategoryStaysAvailableUntilAuthorDiscardsTheWorkingCopy() throws Exception {
+        long id = create("PUBLISHED", "PUBLIC", "原分类", "正文", null);
+        var draft = payload(editing(id, author));
+        draft.put("categoryId", categoryB);
+        var saved = ok(send("PUT", "/articles/" + id, draft, author));
+        assertCode(40037, send("DELETE", "/categories/" + categoryB, null, admin));
+        ok(send("DELETE", "/articles/" + id + "/working-copy?editRevision=" + saved.path("editRevision").asLong(), null, author));
+        ok(send("DELETE", "/categories/" + categoryB, null, admin));
+        assertCode(40037, send("DELETE", "/categories/" + categoryA, null, admin));
     }
 
     @Test
@@ -414,10 +461,14 @@ class ArticleWorkingDraftRealIT {
     }
 
     private List<HttpResponse<String>> compete(String method, String path, Object a, Object b) throws Exception {
+        return compete(() -> send(method, path, a, author), () -> send(method, path, b, author));
+    }
+
+    private List<HttpResponse<String>> compete(Callable<HttpResponse<String>> a, Callable<HttpResponse<String>> b) throws Exception {
         CountDownLatch ready = new CountDownLatch(2), start = new CountDownLatch(1);
         try (var pool = Executors.newFixedThreadPool(2)) {
-            var one = pool.submit(() -> { ready.countDown(); assertTrue(start.await(5, TimeUnit.SECONDS)); return send(method, path, a, author); });
-            var two = pool.submit(() -> { ready.countDown(); assertTrue(start.await(5, TimeUnit.SECONDS)); return send(method, path, b, author); });
+            var one = pool.submit(() -> { ready.countDown(); assertTrue(start.await(5, TimeUnit.SECONDS)); return a.call(); });
+            var two = pool.submit(() -> { ready.countDown(); assertTrue(start.await(5, TimeUnit.SECONDS)); return b.call(); });
             assertTrue(ready.await(5, TimeUnit.SECONDS)); start.countDown();
             return List.of(one.get(25, TimeUnit.SECONDS), two.get(25, TimeUnit.SECONDS));
         }
