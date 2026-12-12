@@ -1,0 +1,44 @@
+# dev 和 prod 共用依赖连接与凭据映射，测试配置独立加载。
+spring:
+  datasource:
+    # 本地默认连 3307（docker 容器 blog-mysql）；可用环境变量覆盖
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3307}/${DB_NAME:blog_dev}?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=utf8&allowPublicKeyRetrieval=true
+    username: ${DB_USERNAME:root}
+    # 无默认口令（#2）：由 DB_PASSWORD 注入（本地开发见 .env.example，docker compose 共用同一变量）
+    password: ${DB_PASSWORD:}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    baseline-version: 0
+  docker:
+    compose:
+      enabled: false
+  # GitHub OAuth 登录（M6 启用）。创建 OAuth App 后配置 GITHUB_CLIENT_ID/SECRET 环境变量；
+  # 回调地址固定为 http://localhost:8082/login/oauth2/code/github（详见 README「GitHub OAuth 登录」）。
+  # 占位值仅保证无凭据时应用可正常启动，实际点击 GitHub 登录前必须换成真实凭据。
+  security:
+    oauth2:
+      client:
+        registration:
+          github:
+            client-id: ${GITHUB_CLIENT_ID:replace-me}
+            client-secret: ${GITHUB_CLIENT_SECRET:replace-me}
+            scope: [read:user, user:email]
+
+server:
+  port: 8082
+
+jwt:
+  # 无默认值（#2）：必须由 JWT_SECRET 环境变量注入强随机密钥（≥32 字节），
+  # 未配置或强度不足时 JwtConfig 直接启动失败（fail-fast）并给出明确提示
+  secret: ${JWT_SECRET:}
+  expiration-ms: 3600000
+
+logging:
+  pattern:
+    level: "%5p [requestId=%X{requestId:-}]"
