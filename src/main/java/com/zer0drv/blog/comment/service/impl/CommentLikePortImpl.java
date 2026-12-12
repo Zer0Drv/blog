@@ -1,6 +1,5 @@
 package com.zer0drv.blog.comment.service.impl;
 
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.zer0drv.blog.comment.api.CommentLikePort;
 import com.zer0drv.blog.comment.api.CommentRef;
@@ -19,7 +18,7 @@ import java.util.Optional;
 /**
  * {@link CommentLikePort} 的 comment 模块实现（issue #34 第一步）：
  * comment_like 关联与 comment.like_count 计数在本模块内维护，
- * 语义逐字节沿用自 interaction 模块收口前的实现。
+ * 统一先锁评论，再改关联与计数，锁持有到互动事务提交。
  *
  * @author Yoruhaki
  */
@@ -32,7 +31,7 @@ public class CommentLikePortImpl implements CommentLikePort {
 
     @Override
     public Optional<CommentRef> findLikeable(long commentId) {
-        Comment comment = commentMapper.selectById(commentId);
+        Comment comment = commentMapper.selectForUpdate(commentId);
         // 仅 NORMAL 评论可点赞：FOLDED/PENDING 评论对外不可见，视为「不存在」
         if (Objects.isNull(comment) || !CommentStatus.NORMAL.name().equals(comment.getStatus())) {
             return Optional.empty();
@@ -60,32 +59,20 @@ public class CommentLikePortImpl implements CommentLikePort {
             return false;
         }
         // 原子自增，防并发丢计数
-        commentMapper.update(null, likeCountWrapper(commentId, true));
+        commentMapper.update(null, Wrappers.lambdaUpdate(Comment.class)
+                .eq(Comment::getId, commentId)
+                .setSql("like_count = like_count + 1"));
         return true;
     }
 
     @Override
     public void removeLike(long commentId, long userId) {
+        commentMapper.lockAnyById(commentId);
         int deleted = commentLikeMapper.delete(Wrappers.lambdaQuery(CommentLike.class)
                 .eq(CommentLike::getCommentId, commentId)
                 .eq(CommentLike::getUserId, userId));
         if (deleted > 0) {
-            // 仅在确实取消了一条点赞时扣减计数（gt 0 兜底防负数）
-            commentMapper.update(null, likeCountWrapper(commentId, false));
+            commentMapper.decrementLikeCount(commentId);
         }
-    }
-
-    /**
-     * like_count 原子 +/-1 的 UpdateWrapper（一条 update 语句，不先查后写）
-     */
-    private LambdaUpdateWrapper<Comment> likeCountWrapper(long commentId, boolean increment) {
-        LambdaUpdateWrapper<Comment> wrapper = Wrappers.lambdaUpdate(Comment.class)
-                .eq(Comment::getId, commentId);
-        if (increment) {
-            wrapper.setSql("like_count = like_count + 1");
-        } else {
-            wrapper.setSql("like_count = like_count - 1").gt(Comment::getLikeCount, 0);
-        }
-        return wrapper;
     }
 }

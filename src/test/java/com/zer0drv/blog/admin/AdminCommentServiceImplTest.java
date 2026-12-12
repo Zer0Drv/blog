@@ -153,7 +153,7 @@ class AdminCommentServiceImplTest {
 
         verify(commentMapper).restoreById(20L);
         // 主评论连带恢复其 deleted=1 的回复（近似）
-        verify(commentMapper).restoreRepliesByRootId(20L);
+        verify(commentMapper).restoreRepliesByRootId(10L, 20L);
     }
 
     @Test
@@ -165,7 +165,7 @@ class AdminCommentServiceImplTest {
         adminCommentService.restore(21L);
 
         verify(commentMapper).restoreById(21L);
-        verify(commentMapper, never()).restoreRepliesByRootId(any());
+        verify(commentMapper, never()).restoreRepliesByRootId(any(), any());
     }
 
     @Test

@@ -133,7 +133,7 @@ public class AdminCommentServiceImpl implements AdminCommentService {
         commentMapper.restoreById(id);
         if (comment.getParentId() == 0L) {
             // 已知近似：无法区分回复是随楼主删还是单独删，主评论恢复时连同 deleted=1 的回复一并恢复
-            commentMapper.restoreRepliesByRootId(id);
+            commentMapper.restoreRepliesByRootId(comment.getArticleId(), id);
         }
     }
 

@@ -60,6 +60,7 @@ class InfrastructureRealIT {
     @Autowired private AttachmentObjectStore objects;
     @Autowired private com.zer0drv.blog.admin.service.OwnerOperations owners;
     @Autowired private com.zer0drv.blog.admin.service.AdminCommentService adminComments;
+    @Autowired private com.zer0drv.blog.interaction.service.InteractionService interactions;
     @Autowired private com.zer0drv.blog.social.service.NotificationService notifications;
     private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
     private final Set<String> redisKeys=new HashSet<>();
@@ -496,6 +497,53 @@ class InfrastructureRealIT {
                 jdbc.update("DELETE FROM `user` WHERE id=?",id);
                 redisKeys.add("blog:user-tokens:"+id);
             }
+        }
+    }
+
+    @Test
+    void concurrentUnlikeAndRestoreKeepRootAndReplyCountsConsistent() throws Exception {
+        long article = createArticle("comment likes", "public content", "PUBLISHED", "PUBLIC");
+        jdbc.update("INSERT INTO `comment`(article_id,user_id,content) VALUES(?,?,'root')", article, userId);
+        long root = jdbc.queryForObject("SELECT id FROM `comment` WHERE article_id=?", Long.class, article);
+        jdbc.update("INSERT INTO `comment`(article_id,user_id,parent_id,content) VALUES(?,?,?,'reply')", article, userId, root);
+        long reply = jdbc.queryForObject("SELECT id FROM `comment` WHERE parent_id=?", Long.class, root);
+        var reader = decoder.decode(token);
+        try {
+            interactions.likeComment(root, reader);
+            interactions.likeComment(reply, reader);
+            adminComments.delete(root);
+            jdbc.update("UPDATE `comment` SET like_count=9 WHERE article_id=?", article);
+
+            raceCommentUpdates(() -> adminComments.restore(root),
+                    () -> interactions.unlikeComment(root, reader),
+                    () -> interactions.unlikeComment(reply, reader));
+            assertEquals(2, jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM `comment` WHERE article_id=? AND deleted=0 AND like_count=0", Integer.class, article));
+            assertEquals(0, jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM comment_like WHERE comment_id IN (?,?)", Integer.class, root, reply));
+
+            raceCommentUpdates(() -> interactions.likeComment(reply, reader),
+                    () -> interactions.likeComment(reply, reader));
+            assertEquals(1, jdbc.queryForObject("SELECT like_count FROM `comment` WHERE id=?", Integer.class, reply));
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM comment_like WHERE comment_id=?", Integer.class, reply));
+        } finally {
+            jdbc.update("DELETE FROM comment_like WHERE comment_id IN (?,?)", root, reply);
+            jdbc.update("DELETE FROM comment_notification_removal WHERE comment_id IN (?,?)", root, reply);
+        }
+    }
+
+    private void raceCommentUpdates(Runnable... updates) throws Exception {
+        var start = new CyclicBarrier(updates.length);
+        try (var pool = Executors.newFixedThreadPool(updates.length)) {
+            var results = new ArrayList<Future<Void>>();
+            for (var update : updates) {
+                results.add(pool.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    update.run();
+                    return null;
+                }));
+            }
+            for (var result : results) result.get(20, TimeUnit.SECONDS);
         }
     }
 

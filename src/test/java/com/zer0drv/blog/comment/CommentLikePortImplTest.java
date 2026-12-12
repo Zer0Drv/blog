@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -35,7 +36,7 @@ import static org.mockito.Mockito.when;
 /**
  * comment.api.CommentLikePort 实现纯单测（issue #34 第一步）：
  * 「仅 NORMAL 可点赞」判定、点赞幂等（含并发唯一索引兜底）、
- * like_count 原子 ±1、确实删到关联才扣减——口径与收口前 InteractionServiceImpl 逐字节等价。
+ * like_count 原子 ±1、确实删到关联才扣减——取消同样锁定回收站中的评论。
  *
  * @author Yoruhaki
  */
@@ -77,7 +78,7 @@ class CommentLikePortImplTest {
 
     @Test
     void findLikeable_normalComment_returnsProjection() {
-        when(commentMapper.selectById(100L)).thenReturn(comment(100L, CommentStatus.NORMAL.name()));
+        when(commentMapper.selectForUpdate(100L)).thenReturn(comment(100L, CommentStatus.NORMAL.name()));
 
         Optional<CommentRef> ref = commentLikePort.findLikeable(100L);
 
@@ -90,21 +91,21 @@ class CommentLikePortImplTest {
 
     @Test
     void findLikeable_missingComment_returnsEmpty() {
-        when(commentMapper.selectById(100L)).thenReturn(null);
+        when(commentMapper.selectForUpdate(100L)).thenReturn(null);
 
         assertTrue(commentLikePort.findLikeable(100L).isEmpty());
     }
 
     @Test
     void findLikeable_foldedComment_returnsEmpty() {
-        when(commentMapper.selectById(100L)).thenReturn(comment(100L, CommentStatus.FOLDED.name()));
+        when(commentMapper.selectForUpdate(100L)).thenReturn(comment(100L, CommentStatus.FOLDED.name()));
 
         assertTrue(commentLikePort.findLikeable(100L).isEmpty());
     }
 
     @Test
     void findLikeable_pendingComment_returnsEmpty() {
-        when(commentMapper.selectById(100L)).thenReturn(comment(100L, CommentStatus.PENDING.name()));
+        when(commentMapper.selectForUpdate(100L)).thenReturn(comment(100L, CommentStatus.PENDING.name()));
 
         assertTrue(commentLikePort.findLikeable(100L).isEmpty());
     }
@@ -157,12 +158,10 @@ class CommentLikePortImplTest {
 
         commentLikePort.removeLike(100L, 2L);
 
-        // 确实删到一条才扣减计数：原子 -1 且带 like_count > 0 兜底
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<Wrapper<Comment>> captor = ArgumentCaptor.forClass(Wrapper.class);
-        verify(commentMapper).update(isNull(), captor.capture());
-        assertTrue(captor.getValue().getSqlSet().contains("like_count = like_count - 1"));
-        assertTrue(captor.getValue().getSqlSegment().contains("like_count"));
+        var ordered = inOrder(commentMapper, commentLikeMapper);
+        ordered.verify(commentMapper).lockAnyById(100L);
+        ordered.verify(commentLikeMapper).delete(any());
+        ordered.verify(commentMapper).decrementLikeCount(100L);
     }
 
     @Test
@@ -171,7 +170,7 @@ class CommentLikePortImplTest {
 
         commentLikePort.removeLike(100L, 2L);
 
-        verify(commentMapper, never()).update(any(), any());
+        verify(commentMapper, never()).decrementLikeCount(100L);
     }
 
     @Test
