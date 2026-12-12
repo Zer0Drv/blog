@@ -83,8 +83,6 @@ public class Comment {
 
     /**
      * 逻辑删除：0-未删除；1-删除
-     * （显式 @TableLogic：IT 的 application.yaml 整体遮蔽主配置、不含全局 logic-delete-field，
-     * 注解保证两环境行为一致；P0 评论回收站依赖逻辑删除）
      */
     @TableLogic
     @TableField(value = "deleted")

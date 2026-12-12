@@ -3,12 +3,14 @@ package com.zer0drv.blog.admin;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.zer0drv.blog.admin.domain.SensitiveWord;
+import com.zer0drv.blog.admin.mapper.SensitiveWordMapper;
 import com.zer0drv.blog.admin.service.impl.SensitiveWordServiceImpl;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
@@ -30,6 +32,8 @@ import static org.mockito.Mockito.never;
 @ExtendWith(MockitoExtension.class)
 class SensitiveWordServiceImplTest {
 
+    @Mock
+    private SensitiveWordMapper mapper;
     private SensitiveWordServiceImpl sensitiveWordService;
 
     @BeforeAll
@@ -92,23 +96,21 @@ class SensitiveWordServiceImplTest {
 
     @Test
     void add_duplicateWord_isSilentlySkipped() {
-        doReturn(1L).when(sensitiveWordService).count(any());
+        doReturn(mapper).when(sensitiveWordService).getBaseMapper();
 
-        sensitiveWordService.add("  dup  ");
+        sensitiveWordService.add("dup");
+        sensitiveWordService.add("dup");
 
-        verify(sensitiveWordService, never()).save(any());
+        verify(mapper, times(2)).addOrRestore("dup");
     }
 
     @Test
     void add_newWord_isTrimmedAndSaved() {
-        doReturn(0L).when(sensitiveWordService).count(any());
-        doReturn(true).when(sensitiveWordService).save(any(SensitiveWord.class));
+        doReturn(mapper).when(sensitiveWordService).getBaseMapper();
 
         sensitiveWordService.add("  fresh  ");
 
-        org.mockito.ArgumentCaptor<SensitiveWord> captor = org.mockito.ArgumentCaptor.forClass(SensitiveWord.class);
-        verify(sensitiveWordService).save(captor.capture());
-        assertTrue("fresh".equals(captor.getValue().getWord()));
+        verify(mapper).addOrRestore("fresh");
     }
 
     @Test
@@ -128,8 +130,7 @@ class SensitiveWordServiceImplTest {
         doReturn(List.of(word("bad"))).when(sensitiveWordService).list(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
         assertFalse(sensitiveWordService.containsSensitiveWord("fresh content"));
 
-        doReturn(0L).when(sensitiveWordService).count(any());
-        doReturn(true).when(sensitiveWordService).save(any(SensitiveWord.class));
+        doReturn(mapper).when(sensitiveWordService).getBaseMapper();
         sensitiveWordService.add("fresh");
         // 模拟库表已写入新词：失效后下次判定重新加载
         doReturn(List.of(word("bad"), word("fresh"))).when(sensitiveWordService).list(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));

@@ -49,7 +49,6 @@ public class SiteConfig {
 
     /**
      * 逻辑删除：0-未删除；1-删除
-     * （本工程 MP 全局 logic-delete-field 配置不生效，须实体级 @TableLogic，与 Article/Comment 一致）
      */
     @com.baomidou.mybatisplus.annotation.TableLogic
     @TableField(value = "deleted")

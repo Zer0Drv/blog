@@ -15,8 +15,7 @@ import com.zer0drv.blog.article.vo.ArticleImportResultVO;
 import com.zer0drv.blog.category.domain.Category;
 import com.zer0drv.blog.category.mapper.CategoryMapper;
 import com.zer0drv.blog.common.exception.BusinessException;
-import com.zer0drv.blog.tag.domain.Tag;
-import com.zer0drv.blog.tag.mapper.TagMapper;
+import com.zer0drv.blog.tag.api.TagCatalog;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -79,7 +78,7 @@ class ArticleTransferServiceTest {
     @Mock
     private ArticleTagMapper articleTagMapper;
     @Mock
-    private TagMapper tagMapper;
+    private TagCatalog tagCatalog;
     @Mock
     private CategoryMapper categoryMapper;
 
@@ -91,14 +90,13 @@ class ArticleTransferServiceTest {
         MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
         TableInfoHelper.initTableInfo(assistant, Article.class);
         TableInfoHelper.initTableInfo(assistant, ArticleTag.class);
-        TableInfoHelper.initTableInfo(assistant, Tag.class);
         TableInfoHelper.initTableInfo(assistant, Category.class);
     }
 
     @BeforeEach
     void setUp() {
         transferService = new ArticleTransferService(
-                articleService, articleMapper, articleTagMapper, tagMapper, categoryMapper);
+                articleService, articleMapper, articleTagMapper, tagCatalog, categoryMapper);
     }
 
     @AfterEach
@@ -190,10 +188,7 @@ class ArticleTransferServiceTest {
         relation.setArticleId(1L);
         relation.setTagId(11L);
         when(articleTagMapper.selectList(any())).thenReturn(List.of(relation));
-        Tag tag = new Tag();
-        tag.setId(11L);
-        tag.setName("随笔");
-        when(tagMapper.selectByIds(anyList())).thenReturn(List.of(tag));
+        when(tagCatalog.namesByIds(List.of(11L))).thenReturn(List.of("随笔"));
         Category category = new Category();
         category.setId(5L);
         category.setName("生活");
@@ -309,12 +304,8 @@ class ArticleTransferServiceTest {
         Article created = new Article();
         created.setId(42L);
         when(articleMapper.selectById(42L)).thenReturn(created);
-        // 标签按名未命中 → 自动创建并回写 id；分类按名命中
-        when(tagMapper.selectOne(any())).thenReturn(null);
-        when(tagMapper.insert(any(Tag.class))).thenAnswer(invocation -> {
-            invocation.getArgument(0, Tag.class).setId(99L);
-            return 1;
-        });
+        when(tagCatalog.resolveForImport("旧标签")).thenReturn(98L);
+        when(tagCatalog.resolveForImport("新标签")).thenReturn(99L);
         Category category = new Category();
         category.setId(5L);
         when(categoryMapper.selectList(any())).thenReturn(List.of(category));
@@ -354,7 +345,7 @@ class ArticleTransferServiceTest {
         assertEquals("导入摘要", dto.getSummary());
         assertEquals("https://example.com/c.png", dto.getCover());
         assertEquals(5L, dto.getCategoryId());
-        assertEquals(List.of(99L, 99L), dto.getTagIds());
+        assertEquals(List.of(98L, 99L), dto.getTagIds());
         assertTrue(dto.getContent().contains("# 正文标题"), dto.getContent());
 
         // date 回填 publish_time（截断到秒）
@@ -366,19 +357,13 @@ class ArticleTransferServiceTest {
     @Test
     void importSingle_tagAutoCreatedWhenMissing() {
         when(articleService.create(any(), any())).thenReturn(43L);
-        when(tagMapper.selectOne(any())).thenReturn(null);
-        when(tagMapper.insert(any(Tag.class))).thenAnswer(invocation -> {
-            invocation.getArgument(0, Tag.class).setId(99L);
-            return 1;
-        });
+        when(tagCatalog.resolveForImport("新标签")).thenReturn(99L);
 
         ArticleImportResultVO result = transferService.importArticles(
                 mdFile("t.md", "---\ntitle: t\ntags: [新标签]\n---\n\n正文"), jwtOf(7L, "ROLE_AUTHOR"));
 
         assertEquals(1, result.imported().size());
-        ArgumentCaptor<Tag> tagCaptor = ArgumentCaptor.forClass(Tag.class);
-        verify(tagMapper).insert(tagCaptor.capture());
-        assertEquals("新标签", tagCaptor.getValue().getName());
+        verify(tagCatalog).resolveForImport("新标签");
         ArgumentCaptor<ArticleSaveDTO> captor = ArgumentCaptor.forClass(ArticleSaveDTO.class);
         verify(articleService).create(captor.capture(), any());
         assertEquals(List.of(99L), captor.getValue().getTagIds());

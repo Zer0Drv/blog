@@ -3,6 +3,7 @@ package com.zer0drv.blog.common.exception;
 import com.zer0drv.blog.common.response.Result;
 import com.zer0drv.blog.common.response.StatusCode;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
@@ -75,6 +76,11 @@ public class GlobalExceptionHandler {
         // #6-3：不再透传 e.getMessage()（防信息泄露），统一模糊文案，细节仅落日志
         log.warn("认证异常：{} - {}", e.getClass().getSimpleName(), e.getMessage());
         return Result.fail("40100", "认证失败，请重新登录");
+    }
+
+    @ExceptionHandler(DuplicateKeyException.class)
+    public Result<Void> duplicateKeyException() {
+        return Result.fail(StatusCode.DUPLICATE_RECORD);
     }
 
     @ExceptionHandler(Exception.class)
