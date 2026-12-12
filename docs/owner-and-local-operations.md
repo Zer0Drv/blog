@@ -90,6 +90,14 @@ worker 崩溃会保留 `worker.lock`。确认原进程已退出、没有发布/�
 仅清理该任务的陈旧锁；存在 `request/started` 时先核查实际容器状态，禁止盲目删除并重试。
 保留结果文件用于追溯。worker 不注册开机任务，本次也不启用已顺延的定时备份。
 
+## 网关与基础设施配置
+
+1. 在部署机同步 `docker-compose.yml`、`docker-compose.prod.yml` 与 `deploy/nginx.conf`。自托管 CD 使用部署机工作目录中的文件，不会替你更新它们。模板由 Nginx 官方镜像在容器**启动时**渲染，单独 reload 不会重新渲染。
+2. 在本机受保护的 `.env` 添加独立强随机 `REDIS_PASSWORD`（例如用 `openssl rand -hex 32` 生成）。开发、生产 Compose 均拒绝空口令。生产后端同时设置标准 Spring Redis 密码变量，供旧镜像读取。直接运行 jar 的开发者也须导出 `REDIS_PASSWORD`。轮换时同步更新后端与 Redis，保留原卷。冷备与恢复时将该口令作为部署密钥一起保护、恢复，确认口令与恢复实例一致。
+3. 开发网关访问 `host.docker.internal:8082`，请确保宿主进程允许 Docker 网桥访问，并用防火墙禁止外部直连。生产网关通过内部网络访问 `backend:8082`，后端、MySQL、Redis、MinIO 的宿主端口只绑定在 `127.0.0.1`。跨机浏览器应将 `MINIO_PUBLIC_URL` 配到已授权的图片分发入口，避免直接发布对象存储管理端口。跨源前端或 TLS 终止导致外部协议与后端不同的场景，需在 `CORS_ALLOWED_ORIGINS` 明确列出可信浏览器来源。
+4. 首次升级在维护窗口用生产叠加配置启动 `backend gateway`（已启用运维 overlay 时继续追加该文件）。CD 仅在配置变化时重建对应服务。若只更改了挂载模板内容，另用同一组配置执行 `up -d --no-deps --force-recreate gateway`。网关在容器内经 Docker DNS 周期性更新后端与 MinIO 地址。
+5. 确认 Redis 健康检查为 healthy（带认证的 PING 必须返回 PONG），本机 `http://127.0.0.1:8082/actuator/health` 返回 UP，执行 `docker exec blog-gateway nginx -t`，然后从网关验证页面、API、上传、实时连接。备份恢复和本机重启仍保留网关 reload 与冒烟步骤。
+
 ## 通知、附件与网关验收
 
 评论通知不再保存/推送/邮件发送原文摘要；已删、管理员移除、文章不可见时读取统一占位，
@@ -106,7 +114,7 @@ worker 崩溃会保留 `worker.lock`。确认原进程已退出、没有发布/�
 python deploy/gateway-recovery-drill.py
 ```
 
-演练只创建随机测试网络与容器，不停止生产容器；报告位于 target 下。
+演练只创建随机测试网络与容器，不停止生产容器；报告位于 target 下。它验证客户端 IP 头覆写、请求 ID、上游不可用时冒烟失败及 IP 变更后无需 reload 的 DNS 恢复。
 报告同时包含 worker 实际单次重启、容器启动时间变化及恢复后的网关检查。
 测试将固定生产容器名映射到本轮隔离容器，并使用 Docker 健康检查；
 它验证 worker 的执行和结果持久化，不替代生产后端配置生效或主机进程安装验收。

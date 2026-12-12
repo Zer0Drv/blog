@@ -28,7 +28,7 @@ import java.time.Instant;
  * 用资源服务器同款 JwtDecoder 解码（含黑名单校验），sub 即用户 id 字符串，
  * 只把 userId / jti / expiresAt 放入 session attributes，不保留原始 token；
  * 缺少 jti/exp 或严格到期均拒绝握手（不沿用 JWT 默认的时钟偏差宽限）。
- * allowedOrigins("*")：认证 Cookie 为 SameSite=Strict，跨站握手不携带 Cookie，天然防 CSWSH。
+ * 跨源握手与 HTTP CORS 共用白名单，独立于认证 Cookie 的 SameSite 策略。
  *
  * @author Yoruhaki
  */
@@ -48,12 +48,13 @@ public class WebSocketConfig implements WebSocketConfigurer {
     private final NotifyWebSocketHandler notifyWebSocketHandler;
     private final JwtDecoder jwtDecoder;
     private final AuthCookieService authCookieService;
+    private final AllowedOrigins allowedOrigins;
 
     @Override
     public void registerWebSocketHandlers(@NonNull WebSocketHandlerRegistry registry) {
         registry.addHandler(notifyWebSocketHandler, "/ws")
                 .addInterceptors(new JwtHandshakeInterceptor(jwtDecoder, authCookieService.getCookieName()))
-                .setAllowedOrigins("*");
+                .setAllowedOrigins(allowedOrigins.values());
     }
 
     /**

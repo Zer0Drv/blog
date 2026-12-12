@@ -1,6 +1,7 @@
 """Disposable nginx/Docker DNS-change regression. Never accesses production containers."""
 import importlib.util
 import json
+import urllib.request
 from pathlib import Path
 import subprocess
 import time
@@ -60,6 +61,31 @@ def docker(*args):
     return subprocess.check_output(["docker", *args], stderr=subprocess.PIPE, timeout=90).decode().strip()
 
 
+def wait_for_gateway(origin):
+    for attempt in range(30):
+        try:
+            return backup.verify_gateway(origin)
+        except Exception:
+            if attempt == 29:
+                raise
+            time.sleep(1)
+
+
+def verify_forwarding(origin):
+    # The disposable upstream echoes only synthetic test metadata.
+    for path in ("/api/site/config", "/uploads/example", "/ws", "/actuator/health", "/article/1"):
+        request = urllib.request.Request(origin + path, headers={
+            "X-Forwarded-For": "192.0.2.1", "X-Real-IP": "192.0.2.2",
+            "Forwarded": "for=192.0.2.3", "X-Request-Id": "client-id",
+        })
+        with urllib.request.urlopen(request, timeout=5) as response:
+            headers = response.headers
+            assert headers["Seen-Client"] and headers["Seen-Client"] == headers["Seen-Real-IP"]
+            assert "," not in headers["Seen-Client"] and "192.0.2." not in headers["Seen-Client"]
+            assert headers["Seen-Forwarded"] is None
+            assert headers["Seen-Request-Id"] and headers["Seen-Request-Id"] != "client-id"
+
+
 def main():
     prefix = "blog-gateway-it-" + uuid.uuid4().hex[:10]
     root = Path("target", prefix).resolve()
@@ -72,9 +98,24 @@ def main():
     (files / "blog-frontend" / "release.json").write_text(json.dumps({"schemaVersion":1,"sha":"0"*40}))
     (files / "site" / "config").write_text('{"code":"200","data":{"site.name":"Fixture"}}')
     (files / "articles").write_text('{"code":"200","data":{"records":[{"id":1}]}}')
-    (root / "upstream.conf").write_text('server { listen 9000; root /usr/share/nginx/html; location = /site/config { default_type application/json; } location = /articles { default_type application/json; } location = /article/1 { default_type text/html; alias /usr/share/nginx/html/blog-frontend/index.html; } }')
-    config = Path(__file__).with_name("nginx.conf").read_text(encoding="utf-8").replace("host.docker.internal:8082", "backend:9000")
-    (root / "gateway.conf").write_text(config, encoding="utf-8")
+    (root / "upstream.conf").write_text("""
+        server {
+            listen 9000;
+            listen 8082;
+            root /usr/share/nginx/html;
+            add_header Seen-Client $http_x_forwarded_for;
+            add_header Seen-Real-IP $http_x_real_ip;
+            add_header Seen-Forwarded $http_forwarded;
+            add_header Seen-Request-Id $http_x_request_id;
+            location = /site/config { default_type application/json; }
+            location = /articles { default_type application/json; }
+            location = /article/1 { default_type text/html; alias /usr/share/nginx/html/blog-frontend/index.html; }
+            location /uploads/ { return 200 "upload"; }
+            location = /ws { return 200 "ws"; }
+            location = /actuator/health { return 200 "up"; }
+        }
+    """)
+    template = Path(__file__).resolve().with_name("nginx.conf")
     upstream, gateway, blocker = prefix+"-upstream", prefix+"-gateway", prefix+"-blocker"
     containers = []
     created_network = False
@@ -82,35 +123,37 @@ def main():
         docker("network", "create", prefix); created_network = True
         def start_upstream():
             docker("run", "-d", "--name", upstream, "--network", prefix, "--network-alias", "minio", "--network-alias", "backend",
-                   "--health-cmd", "wget -q -O /dev/null http://127.0.0.1:9000/blog-frontend/index.html || exit 1", "--health-interval", "1s", "--health-retries", "30",
+                   "--health-cmd", "wget -Y off -q -O /dev/null http://127.0.0.1:9000/blog-frontend/index.html || exit 1", "--health-interval", "1s", "--health-retries", "30",
                    "-v", str(files)+":/usr/share/nginx/html:ro", "-v", str(root/"upstream.conf")+":/etc/nginx/conf.d/default.conf:ro", "nginx:1.29-alpine")
             if upstream not in containers: containers.append(upstream)
         start_upstream()
         old = json.loads(docker("inspect", upstream))[0]["NetworkSettings"]["Networks"][prefix]["IPAddress"]
         docker("run", "-d", "--name", gateway, "--network", prefix, "-p", "127.0.0.1::80",
-               "-v", str(root/"gateway.conf")+":/etc/nginx/conf.d/default.conf:ro", "nginx:1.29-alpine")
+               "-e", "BLOG_BACKEND_UPSTREAM=backend:8082 resolve", "-e", "NGINX_ENVSUBST_FILTER=^BLOG_BACKEND_UPSTREAM$",
+               "-v", str(template)+":/etc/nginx/templates/default.conf.template:ro", "nginx:1.29-alpine")
         containers.append(gateway)
         port = json.loads(docker("inspect", gateway))[0]["NetworkSettings"]["Ports"]["80/tcp"][0]["HostPort"]
         origin = "http://127.0.0.1:"+port
-        for attempt in range(30):
-            try: backup.verify_gateway(origin); break
-            except Exception:
-                if attempt == 29: raise
-                time.sleep(1)
+        wait_for_gateway(origin)
+        verify_forwarding(origin)
         docker("rm", "-f", upstream)
         docker("run", "-d", "--name", blocker, "--network", prefix, "--ip", old, "nginx:1.29-alpine", "sleep", "300")
         containers.append(blocker)
+        try: backup.verify_gateway(origin)
+        except Exception: reproduced = True
+        else: raise AssertionError("Offline upstream must fail the smoke test")
         start_upstream()
         new = json.loads(docker("inspect", upstream))[0]["NetworkSettings"]["Networks"][prefix]["IPAddress"]
         assert old != new
-        try: backup.verify_gateway(origin)
-        except Exception: reproduced = True
-        else: raise AssertionError("Expected stale upstream to fail before reload")
+        # Both backend and MinIO must follow Docker DNS, even without an explicit reload.
+        dns_checks = wait_for_gateway(origin)
+        verify_forwarding(origin)
         original_command, original_smoke = backup.command, backup.verify_gateway
         backup.command = lambda args, **kw: original_command([gateway if value == "blog-gateway" else value for value in args], **kw)
         backup.verify_gateway = lambda: original_smoke(origin)
         checks = backup.recover_gateway()
-        report = {"oldIp":old,"newIp":new,"failureReproduced":reproduced,"recoveryChecks":checks,"ok":True}
+        report = {"oldIp":old,"newIp":new,"failureReproduced":reproduced,"recoveryChecks":checks,
+                  "dnsRecoveryChecks":dns_checks,"forwardingVerified":True,"ok":True}
         report["workerRestart"] = verify_worker_restart(root, upstream)
         (root / "report.json").write_text(json.dumps(report,indent=2))
         print(json.dumps(report))

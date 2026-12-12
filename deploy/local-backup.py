@@ -83,7 +83,7 @@ def verify_gateway(origin="http://127.0.0.1"):
 
 
 def recover_gateway():
-    # Static upstream names are re-resolved on reload; validate before signalling.
+    # Validate before signalling, then verify both upstreams after their DNS records refresh.
     command(["docker", "exec", "blog-gateway", "nginx", "-t"], stdout=subprocess.DEVNULL)
     command(["docker", "exec", "blog-gateway", "nginx", "-s", "reload"], stdout=subprocess.DEVNULL)
     deadline = time.monotonic() + 30

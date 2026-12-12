@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
 /**
  * 客户端 IP 提取（#4）：默认一律取 remoteAddr（伪造 X-Forwarded-For 无法绕过验证码/限流）；
  * 仅当明确配置 blog.security.trust-proxy-headers=true（应用处于可信反向代理后）时才解析 XFF 首跳。
- * 反代部署时建议同时配置 server.forward-headers-strategy: framework（详见 README）。
+ * 仅在反代覆写 X-Forwarded-For 且禁止外部直连时开启信任（详见 README）。
  *
  * @author Yoruhaki
  */

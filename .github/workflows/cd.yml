@@ -275,12 +275,12 @@ jobs:
             echo "构建提交：\`$revision\`；本次工作流提交：\`$RELEASE_SHA\`；回滚：$ROLLBACK"
             docker image inspect --format '{{json .RepoDigests}}' "$image"
           } >> "$GITHUB_STEP_SUMMARY"
-          docker-compose "${compose_args[@]}" up -d backend
+          docker-compose "${compose_args[@]}" up -d backend gateway
 
       - name: 等待健康检查
         run: |
           for i in $(seq 1 30); do
-            if curl -fsS http://localhost:8082/actuator/health | grep -q '"status":"UP"'; then
+            if curl -fsS http://127.0.0.1:8082/actuator/health | grep -q '"status":"UP"'; then
               echo "backend is UP"; exit 0
             fi
             sleep 2

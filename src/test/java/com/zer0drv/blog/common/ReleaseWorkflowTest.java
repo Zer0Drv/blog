@@ -192,7 +192,7 @@ class ReleaseWorkflowTest {
                 "FAKE_REVISION", orEmpty(imageRevision), "COMPOSE_CALLS", shellPath(calls),
                 "GITHUB_STEP_SUMMARY", shellPath(summary)));
         assertEquals(expectedExit, exit, Files.readString(temporary.resolve("log")));
-        assertEquals(shouldUpdate, Files.readString(calls).contains("up -d backend"));
+        assertEquals(shouldUpdate, Files.readString(calls).contains("up -d backend gateway"));
     }
 
     private int run(String script, Map<String, String> environment) throws Exception {

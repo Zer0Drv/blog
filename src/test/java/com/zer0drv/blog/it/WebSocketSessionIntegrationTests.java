@@ -20,6 +20,7 @@ import org.springframework.security.oauth2.jwt.*;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
+import java.net.http.WebSocketHandshakeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -34,7 +35,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /** 真正启动嵌入式服务，用 JDK WebSocket 客户端验证握手、业务帧与关闭帧。 */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "blog.cors.allowed-origins=https://app.example.test,https://reader.example.test")
 class WebSocketSessionIntegrationTests extends IntegrationTestSupport {
     @LocalServerPort
     private int port;
@@ -76,10 +78,15 @@ class WebSocketSessionIntegrationTests extends IntegrationTestSupport {
     }
 
     private Listener connect(String token) throws Exception {
+        return connect(token, null);
+    }
+
+    private Listener connect(String token, String origin) throws Exception {
         Listener listener = new Listener();
-        WebSocket socket = client.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(5))
-                .header("Cookie", "AUTH_TOKEN=" + token)
-                .buildAsync(URI.create("ws://localhost:" + port + "/ws"), listener).get(5, TimeUnit.SECONDS);
+        var builder = client.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(5))
+                .header("Cookie", "AUTH_TOKEN=" + token);
+        if (origin != null) builder.header("Origin", origin);
+        WebSocket socket = builder.buildAsync(URI.create("ws://localhost:" + port + "/ws"), listener).get(5, TimeUnit.SECONDS);
         sockets.add(socket);
         socket.sendText("ping", true).get(5, TimeUnit.SECONDS);
         assertEquals("pong", listener.frames.poll(5, TimeUnit.SECONDS));
@@ -90,6 +97,24 @@ class WebSocketSessionIntegrationTests extends IntegrationTestSupport {
         assertThrows(ExecutionException.class, () -> client.newWebSocketBuilder()
                 .header("Cookie", "AUTH_TOKEN=" + token)
                 .buildAsync(URI.create("ws://localhost:" + port + "/ws"), new Listener()).get(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void sameOriginAndExplicitCrossOriginsCanConnect() throws Exception {
+        long user = seedUser(unique("it_ws_origin_"), "WS 用户", "USER");
+        for (String origin : List.of("http://localhost:" + port, "https://app.example.test", "https://reader.example.test")) {
+            connect(token(user, unique("ws_origin_"), Instant.now().plusSeconds(60)), origin);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://other.example.test", "https://app.example.test:444", "http://app.example.test", "null"})
+    void unrelatedOriginIsForbiddenWithValidCookie(String origin) {
+        long user = seedUser(unique("it_ws_origin_"), "WS 用户", "USER");
+        var jwt = token(user, unique("ws_origin_"), Instant.now().plusSeconds(60));
+        var failure = assertThrows(ExecutionException.class, () -> connect(jwt, origin));
+        var handshake = assertInstanceOf(WebSocketHandshakeException.class, failure.getCause());
+        assertEquals(403, handshake.getResponse().statusCode());
     }
 
     @Test
