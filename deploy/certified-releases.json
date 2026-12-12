@@ -38,5 +38,17 @@
       ],
       "evidence": "Original successful main CD 39962683845 binds this exact tag and immutable digest. The V20 rollback compatibility workflow validates the exact frontend/backend checkouts and production-preview browser suite before approval. This baseline differs from 04c5b513 only in comments/documentation; no schema downgrade or pre-TOTP backend is certified."
     }
+  ],
+  "candidates": [
+    {
+      "tag": "sha-6807acfc",
+      "sha": "6807acfc34e78d5cf6abebc34dbc0c3a680b26e1",
+      "runId": "48723137833",
+      "schema": "25",
+      "schemaChecksum": -749189250,
+      "frontendShas": [
+        "03b812c5a123ec088b1d1d16743b5ed57d001f75"
+      ]
+    }
   ]
 }
