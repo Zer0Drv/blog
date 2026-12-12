@@ -1,24 +1,36 @@
 package com.zer0drv.blog.upload;
 
+import com.zer0drv.blog.common.exception.BusinessException;
+import com.zer0drv.blog.common.response.StatusCode;
+import com.zer0drv.blog.upload.service.UploadQuota;
 import com.zer0drv.blog.upload.service.impl.UploadServiceImpl;
 import io.minio.MinioClient;
+import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Base64;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -41,11 +53,56 @@ class UploadServiceImplTest {
     @Mock
     private MinioClient minioClient;
 
+    @Mock
+    private UploadQuota quota;
+
+    @ParameterizedTest
+    @CsvSource({"jpg,image/jpeg", "JPEG,image/jpeg", "png,image/png", "gif,image/gif", "webp,image/webp"})
+    void minioUsesDetectedTypeAndReservesOnlyValidImages(String extension, String mime) throws Exception {
+        UploadServiceImpl service = service(providerReturning(minioClient), true);
+        ReflectionTestUtils.setField(service, "minioPublicUrl", "https://files.example");
+        var bytes = new ByteArrayOutputStream();
+        if ("webp".equals(extension)) {
+            bytes.write(Base64.getDecoder().decode("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA"));
+        } else {
+            assertTrue(ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), extension, bytes));
+        }
+        var file = new MockMultipartFile("file", "photo." + extension, "application/octet-stream", bytes.toByteArray());
+        var result = service.uploadImage(7, file);
+        verify(quota).reserve(7);
+        assertEquals(mime, result.mediaType());
+        ArgumentCaptor<PutObjectArgs> args = ArgumentCaptor.forClass(PutObjectArgs.class);
+        verify(minioClient).putObject(args.capture());
+        assertEquals(mime, args.getValue().contentType().toString());
+    }
+
+    @Test
+    void localStorageUsesServerGeneratedNameAndCanonicalExtension() throws Exception {
+        var bytes = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "jpg", bytes));
+        var file = new MockMultipartFile("file", "portrait.JPEG", "image/jpeg", bytes.toByteArray());
+        var result = service(null, false).uploadImage(7, file);
+        assertTrue(result.url().matches("/uploads/[0-9]{6}/[0-9a-f]{32}[.]jpg"));
+        assertTrue(Files.isRegularFile(tempDir.resolve(result.url().substring("/uploads/".length()))));
+    }
+
+    @Test
+    void quotaDeniedStopsStorage() throws Exception {
+        UploadServiceImpl service = service(providerReturning(minioClient), true);
+        doThrow(new BusinessException(StatusCode.UPLOAD_DAILY_LIMIT_EXCEEDED)).when(quota).reserve(7);
+        var bytes = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png", bytes));
+        var file = new MockMultipartFile("file", "photo.png", null, bytes.toByteArray());
+        var error = assertThrows(BusinessException.class, () -> service.uploadImage(7, file));
+        assertEquals("40072", error.getCode());
+        verify(minioClient, never()).putObject(any());
+    }
+
     /**
      * 组装被测服务：@Value 字段用 ReflectionTestUtils 注入（uploadDir 指向临时目录）
      */
     private UploadServiceImpl service(ObjectProvider<MinioClient> provider, boolean minioEnabled) {
-        UploadServiceImpl service = new UploadServiceImpl(provider, null);
+        UploadServiceImpl service = new UploadServiceImpl(provider, null, quota);
         ReflectionTestUtils.setField(service, "uploadDir", tempDir.toString());
         ReflectionTestUtils.setField(service, "minioEnabled", minioEnabled);
         ReflectionTestUtils.setField(service, "minioBucket", "blog-images");

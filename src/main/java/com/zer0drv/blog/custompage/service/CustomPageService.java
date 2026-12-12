@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.zer0drv.blog.common.exception.BusinessException;
 import com.zer0drv.blog.common.response.PageResult;
 import com.zer0drv.blog.common.response.StatusCode;
+import com.zer0drv.blog.common.util.ContentUrls;
 import com.zer0drv.blog.common.util.PageNavigationSlugs;
 import com.zer0drv.blog.custompage.api.PageCatalog;
 import com.zer0drv.blog.custompage.api.PageLink;
@@ -16,8 +17,6 @@ import com.zer0drv.blog.custompage.mapper.CustomPageMapper;
 import com.zer0drv.blog.custompage.vo.PageVO;
 import com.zer0drv.blog.site.service.SiteConfigService;
 import lombok.RequiredArgsConstructor;
-import org.jsoup.Jsoup;
-import org.jsoup.safety.Safelist;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,7 +58,7 @@ public class CustomPageService extends ServiceImpl<CustomPageMapper, CustomPage>
         page.setSlug(dto.getSlug());
         page.setTitle(dto.getTitle().trim());
         page.setContent("RICHTEXT".equals(dto.getEditorType())
-                ? Jsoup.clean(dto.getContent(), Safelist.relaxed()) : dto.getContent());
+                ? ContentUrls.cleanRichText(dto.getContent()) : dto.getContent());
         page.setEditorType(dto.getEditorType());
         page.setStatus(dto.getStatus());
         try {

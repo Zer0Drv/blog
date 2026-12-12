@@ -144,11 +144,12 @@ class CustomPageIntegrationTests extends IntegrationTestSupport {
                 .andExpect(jsonPath("$.code").value("40080"));
         mockMvc.perform(put("/admin/pages/{id}", id).header(HttpHeaders.AUTHORIZATION, bearer)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(body(slug, "PUBLISHED", "RICHTEXT", "<p>safe</p><script>alert(1)</script><img src=\"https://example.com/a.png\" onerror=\"alert(1)\">")))
+                .content(body(slug, "PUBLISHED", "RICHTEXT", "<img src='/uploads/202501/a.png'><p>safe</p><script>alert(1)</script><img src=\"https://example.com/a.png\" onerror=\"alert(1)\">")))
                 .andExpect(jsonPath("$.code").value("200"));
         String content = objectMapper.readTree(mockMvc.perform(get("/pages/{slug}", slug))
                 .andReturn().getResponse().getContentAsString()).path("data").path("content").asString();
         assertTrue(content.contains("<p>safe</p>"));
+        assertTrue(content.contains("src=\"/uploads/202501/a.png\""));
         assertFalse(content.contains("script"));
         assertFalse(content.contains("onerror"));
     }

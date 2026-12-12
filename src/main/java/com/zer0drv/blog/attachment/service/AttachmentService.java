@@ -19,7 +19,7 @@ public interface AttachmentService {
     /**
      * 上传成功后落一条附件记录，返回带 id 的实体
      */
-    Attachment recordUpload(Long userId, MultipartFile file, String url);
+    Attachment recordUpload(Long userId, MultipartFile file, String url, String mediaType);
 
     /**
      * 本人附件分页（createTime 倒序；keyword 匹配 filename；groupId 可空=全部）

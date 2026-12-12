@@ -412,7 +412,7 @@ class ArticleImportExportIntegrationTests extends IntegrationTestSupport {
         String authorName = unique("it_imp_html_");
         seedUser(authorName, "导入作者", "AUTHOR");
         MockMultipartFile file = new MockMultipartFile("file", "page.html", "text/html",
-                "<p>安全内容</p><script>alert(1)</script>".getBytes(StandardCharsets.UTF_8));
+                "<img src='/uploads/202501/a.png'><p>安全内容</p><script>alert(1)</script>".getBytes(StandardCharsets.UTF_8));
 
         MvcResult result = mockMvc.perform(multipart("/articles/import").file(file)
                         .header(HttpHeaders.AUTHORIZATION, bearerOf(authorName)))
@@ -428,6 +428,7 @@ class ArticleImportExportIntegrationTests extends IntegrationTestSupport {
         assertEquals("DRAFT", row.get("status"));
         String content = (String) row.get("content");
         assertTrue(content.contains("<p>安全内容</p>"), content);
+        assertTrue(content.contains("src=\"/uploads/202501/a.png\""), content);
         assertFalse(content.contains("script"), content);
     }
 

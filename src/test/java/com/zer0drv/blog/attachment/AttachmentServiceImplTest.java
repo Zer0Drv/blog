@@ -84,10 +84,9 @@ class AttachmentServiceImplTest {
     void recordUploadParsesLocalUrl() {
         MultipartFile file = mock(MultipartFile.class);
         when(file.getOriginalFilename()).thenReturn("封面.png");
-        when(file.getContentType()).thenReturn("image/png");
         when(file.getSize()).thenReturn(12345L);
 
-        attachmentService.recordUpload(7L, file, "/uploads/202501/uuid.png");
+        attachmentService.recordUpload(7L, file, "/uploads/202501/uuid.png", "image/png");
 
         ArgumentCaptor<Attachment> captor = ArgumentCaptor.forClass(Attachment.class);
         verify(attachmentMapper).insert(captor.capture());
@@ -104,7 +103,7 @@ class AttachmentServiceImplTest {
     @Test
     void recordUploadDetectsMinioAbsoluteUrl() {
         MultipartFile file = mock(MultipartFile.class);
-        attachmentService.recordUpload(7L, file, "http://localhost:9000/blog-images/202501/uuid.png");
+        attachmentService.recordUpload(7L, file, "http://localhost:9000/blog-images/202501/uuid.png", "image/png");
         ArgumentCaptor<Attachment> captor = ArgumentCaptor.forClass(Attachment.class);
         verify(attachmentMapper).insert(captor.capture());
         assertEquals(Attachment.STORAGE_MINIO, captor.getValue().getStorage());

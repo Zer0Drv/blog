@@ -1,6 +1,7 @@
 package com.zer0drv.blog.site.service.impl;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.zer0drv.blog.common.util.ContentUrls;
 import com.zer0drv.blog.common.util.PageNavigationSlugs;
 import com.zer0drv.blog.site.domain.SiteConfig;
 import com.zer0drv.blog.site.mapper.SiteConfigMapper;
@@ -99,6 +100,7 @@ public class SiteConfigServiceImpl implements SiteConfigService {
         if (Objects.isNull(values) || values.isEmpty()) {
             return;
         }
+        ContentUrls.requireAllowed(values.get("site.logo"));
         attachmentReferences.protect(values.values().toArray(String[]::new));
         // 在任何写操作前校验，避免导航非法时其他配置被部分更新。
         if (values.containsKey(PageNavigationSlugs.CONFIG_KEY)) {

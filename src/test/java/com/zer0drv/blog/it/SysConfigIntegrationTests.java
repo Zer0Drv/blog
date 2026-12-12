@@ -98,10 +98,10 @@ class SysConfigIntegrationTests extends IntegrationTestSupport {
         assertEquals(90, captcha.getCodeTtlSeconds());
         assertEquals(List.of("png"), configs.getList("blog.upload.allowed-extensions"));
         assertEquals(before + 6, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM sys_config_audit", Long.class));
-        var tooLarge = assertThrows(com.zer0drv.blog.common.exception.BusinessException.class, () -> uploads.uploadImage(
+        var tooLarge = assertThrows(com.zer0drv.blog.common.exception.BusinessException.class, () -> uploads.uploadImage(1L,
                 new MockMultipartFile("file", "cover.png", "image/png", new byte[1025])));
         assertTrue(tooLarge.getMessage().contains("1024"));
-        assertThrows(com.zer0drv.blog.common.exception.BusinessException.class, () -> uploads.uploadImage(
+        assertThrows(com.zer0drv.blog.common.exception.BusinessException.class, () -> uploads.uploadImage(1L,
                 new MockMultipartFile("file", "cover.jpg", "image/jpeg", new byte[]{1})));
         mockMvc.perform(get("/admin/sys/config/audit").header(HttpHeaders.AUTHORIZATION, bearer))
                 .andExpect(jsonPath("$.code").value("200"))
