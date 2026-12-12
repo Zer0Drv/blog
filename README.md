@@ -167,7 +167,7 @@ mvn spring-boot:run         # 或 java -jar target/blog-0.0.1-SNAPSHOT.jar
 1. GitHub → Settings → Developer settings → OAuth Apps → New OAuth App：
    - Homepage URL：`http://localhost:5173`
    - Authorization callback URL：`http://localhost:8082/login/oauth2/code/github`
-2. 配置环境变量 `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`（`application-dev.yaml` 默认占位值 `replace-me`，仅保证无凭据时可启动）
+2. 配置环境变量 `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`（`runtime-settings.yaml` 默认占位值 `replace-me`，仅保证无凭据时可启动）
 3. 回跳地址可用 `OAUTH_SUCCESS_REDIRECT` / `OAUTH_FAILURE_REDIRECT` 覆盖（默认 `http://localhost:5173/oauth/callback` 与 `/login?error=oauth_failed`）
 
 登录流程：前端直连 `/oauth2/authorization/github` → GitHub 授权 → 回调 `/login/oauth2/code/github` → 按 `github_id` 查库（不存在则自动注册，用户名 `gh_+login`，隐藏邮箱时用 `gh_{id}@oauth.local` 占位，密码留空仅能 OAuth 登录）→ 签发本站 JWT 并暂存一次性 code（Redis，TTL 60s）→ 302 回前端 `/oauth/callback?code=...` → 前端调 `POST /auth/oauth/exchange`（body `{"code":"..."}`）换取 HttpOnly Cookie（响应体仅含 `expiresIn`，不含 token）。
@@ -268,6 +268,8 @@ src/main/java/com/zer0drv/blog/
 ## API 概览
 
 统一响应体 `Result<T>{code, data, message}`（`code == "200"` 成功）；分页统一 `PageResult<T>{records, total, page, size}`；登录/注册返回 `data.access_token`（过渡期保留）并同时 `Set-Cookie: AUTH_TOKEN`（HttpOnly）。`/admin/**` 由 SecurityConfig 统一 `hasRole("ADMIN")` 保护。**所有 mutating 请求（POST/PUT/DELETE/PATCH，认证入口除外）必须携带 `X-Requested-With: XMLHttpRequest` 头，缺失一律 403。**
+
+业务拒绝继续通过 JSON 中的 `code` 指示。框架认证、权限异常分别返回 HTTP 401、403，路由资源缺失和方法不支持分别返回 404、405，未预期异常返回 500。用响应头 `X-Request-Id` 关联应用日志。仅凭邮件令牌调用的 [POST 退订](docs/subscriptions.md) 不依赖 Cookie，允许不带自定义头。
 
 ### 认证与用户
 
@@ -412,6 +414,10 @@ Flyway 迁移位于 `src/main/resources/db/migration/`：
 文章系列的 API、权限、实时可见性、附件引用与发布回滚边界见 [文章系列](docs/article-series.md)。
 
 逻辑删除约定：全局字段 `deleted`（`0` 未删 / `1` 已删）；`Article`/`ArticleVersion`/`Comment`/`Attachment`/`SiteConfig` 使用实体级 `@TableLogic`（原因见实战笔记）。点赞/收藏类关联实体不映射 `deleted`，取消走物理删除。
+
+## 生产运行
+
+容器和生产 Compose 默认启用 `prod`，本地独立运行默认 `dev`。部署前核对[生产参数、停机与旧镜像回滚配置](docs/owner-and-local-operations.md#生产运行配置)。站点配置写入成功后本机立即刷新，各实例每 5 秒从数据库同步，读取失败则保留上一次有效快照。
 
 ## 测试与 CI/CD
 
