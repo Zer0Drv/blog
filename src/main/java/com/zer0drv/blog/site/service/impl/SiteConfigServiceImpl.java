@@ -88,7 +88,7 @@ public class SiteConfigServiceImpl implements SiteConfigService {
     }
 
     @Override
-    public Map<String, String> getAll() {
+    public synchronized Map<String, String> getAll() {
         return cache.values();
     }
 
