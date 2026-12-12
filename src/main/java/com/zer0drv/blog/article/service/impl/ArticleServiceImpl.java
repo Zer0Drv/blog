@@ -248,7 +248,8 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         // 口令解锁的访问视同可见访问（真实公众阅读）
         if (visible || passwordUnlocked) {
             baseMapper.update(null, Wrappers.lambdaUpdate(Article.class)
-                    .setSql("view_count = view_count + 1")
+                    // 浏览量变化不属于内容修订，避免触发 MySQL 的 ON UPDATE。
+                    .setSql("view_count = view_count + 1, update_time = update_time")
                     .eq(Article::getId, article.getId()));
         }
         ArticleDetailVO vo = converter.convert(article, ArticleDetailVO.class);

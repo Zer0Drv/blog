@@ -395,6 +395,16 @@ class ArticleWorkingDraftRealIT {
         assertFalse(references.load().contains(filename));
     }
 
+    @Test
+    void readingAnArticleIncrementsViewsWithoutChangingAtomRevision() throws Exception {
+        long id = create("PUBLISHED", "PUBLIC", "订阅阅读", "初稿", null);
+        LocalDateTime revision = LocalDateTime.now().minusDays(1).withNano(0);
+        jdbc.update("UPDATE article SET publish_time=?, update_time=?, view_count=0 WHERE id=?", revision, revision, id);
+        ok(send("GET", "/articles/" + id, null, null));
+        assertEquals(1L, jdbc.queryForObject("SELECT view_count FROM article WHERE id=?", Long.class, id));
+        assertEquals(revision, jdbc.queryForObject("SELECT update_time FROM article WHERE id=?", LocalDateTime.class, id));
+    }
+
     private void assertPublicTitle(long id, String expected, String hidden) throws Exception {
         JsonNode detail = ok(send("GET", "/articles/" + id, null, null));
         assertEquals(expected, detail.path("title").asString());

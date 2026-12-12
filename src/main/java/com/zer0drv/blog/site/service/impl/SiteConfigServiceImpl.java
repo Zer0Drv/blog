@@ -9,6 +9,8 @@ import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,10 +46,20 @@ public class SiteConfigServiceImpl implements SiteConfigService {
 
     private final SiteConfigMapper siteConfigMapper;
 
-    /**
-     * 配置缓存：键 -> 最新值
-     */
-    private volatile Map<String, String> cache = Map.of();
+    private static final Set<String> FEED_KEYS = Set.of("site.name", "site.description", "site.base_url");
+
+    private record Snapshot(Map<String, String> values, Instant feedUpdatedAt) {}
+
+    private volatile Snapshot cache = new Snapshot(Map.of(), Instant.EPOCH);
+
+    @Override
+    public FeedMetadata feedMetadata() {
+        Snapshot current = cache;
+        Map<String, String> values = current.values();
+        return new FeedMetadata(values.getOrDefault("site.name", "Blog"),
+                values.getOrDefault("site.description", ""),
+                values.getOrDefault("site.base_url", "http://localhost:5173"), current.feedUpdatedAt());
+    }
 
     /**
      * 启动加载缓存
@@ -59,13 +71,13 @@ public class SiteConfigServiceImpl implements SiteConfigService {
 
     @Override
     public String getValue(String key, String defaultValue) {
-        String value = cache.get(key);
+        String value = cache.values().get(key);
         return Objects.nonNull(value) ? value : defaultValue;
     }
 
     @Override
     public boolean getBool(String key, boolean defaultValue) {
-        String value = cache.get(key);
+        String value = cache.values().get(key);
         if ("true".equalsIgnoreCase(value)) {
             return true;
         }
@@ -76,16 +88,15 @@ public class SiteConfigServiceImpl implements SiteConfigService {
     }
 
     @Override
-    @SuppressWarnings("java:S2886") // The volatile cache publishes each immutable snapshot atomically.
     public Map<String, String> getAll() {
-        return cache;
+        return cache.values();
     }
 
     /**
      * 公开白名单视图（只出 PUBLIC_KEYS）
      */
     public Map<String, String> getPublic() {
-        Map<String, String> snapshot = cache;
+        Map<String, String> snapshot = cache.values();
         Map<String, String> result = new LinkedHashMap<>();
         for (String key : PUBLIC_KEYS) {
             result.put(key, snapshot.getOrDefault(key, ""));
@@ -141,6 +152,13 @@ public class SiteConfigServiceImpl implements SiteConfigService {
         for (SiteConfig row : rows) {
             loaded.put(row.getConfigKey(), Objects.nonNull(row.getConfigValue()) ? row.getConfigValue() : "");
         }
-        cache = Map.copyOf(loaded);
+        Instant feedUpdatedAt = rows.stream()
+                .filter(row -> FEED_KEYS.contains(row.getConfigKey()))
+                .map(SiteConfig::getUpdateTime)
+                .filter(Objects::nonNull)
+                .map(time -> time.atZone(ZoneId.systemDefault()).toInstant())
+                .max(Instant::compareTo)
+                .orElse(Instant.EPOCH);
+        cache = new Snapshot(Map.copyOf(loaded), feedUpdatedAt);
     }
 }
