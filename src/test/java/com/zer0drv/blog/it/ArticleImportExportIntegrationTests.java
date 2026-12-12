@@ -2,6 +2,7 @@ package com.zer0drv.blog.it;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -11,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -21,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -69,6 +72,7 @@ class ArticleImportExportIntegrationTests extends IntegrationTestSupport {
         try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(zip), StandardCharsets.UTF_8)) {
             ZipEntry entry;
             while ((entry = zis.getNextEntry()) != null) {
+                assertFalse(entries.containsKey(entry.getName()), entry.getName());
                 entries.put(entry.getName(), new String(zis.readAllBytes(), StandardCharsets.UTF_8));
             }
         }
@@ -189,10 +193,51 @@ class ArticleImportExportIntegrationTests extends IntegrationTestSupport {
 
         Map<String, String> entries = unzip(result.getResponse().getContentAsByteArray());
         assertEquals(2, entries.size());
-        assertTrue(entries.containsKey(titleA + ".md"), entries.keySet().toString());
-        assertTrue(entries.containsKey(titleB + ".md"), entries.keySet().toString());
+        assertEquals(List.of(titleA + ".md", titleB + ".md"), List.copyOf(entries.keySet()));
         assertTrue(entries.get(titleA + ".md").contains("status: PUBLISHED"));
         assertTrue(entries.get(titleB + ".md").contains("status: DRAFT"));
+    }
+
+    @Test
+    void exportBatchZip_resolvesCollisionsWithNumberedTitlesInEitherOrder() throws Exception {
+        String author = unique("it_zip_order_");
+        seedUser(author, "作者", "AUTHOR");
+        String bearer = bearerOf(author);
+        long first = createExportDraft(bearer, "Chapter", "第一篇");
+        long second = createExportDraft(bearer, "Chapter", "第二篇");
+        String numbered = "Chapter-" + second;
+        long third = createExportDraft(bearer, numbered, "第三篇");
+
+        // 逐项对比单篇导出的完整 YAML 元数据和正文，避免同名文章互相覆盖。
+        for (var ids : List.of(List.of(first, second, third), List.of(first, third, second))) {
+            var zip = mockMvc.perform(get("/articles/export").header(HttpHeaders.AUTHORIZATION, bearer)
+                            .param("ids", ids.stream().map(String::valueOf).toArray(String[]::new)))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "application/zip"))
+                    .andReturn().getResponse().getContentAsByteArray();
+            var entries = unzip(zip);
+            String suffix = ids.getLast() == second ? "-2" : "-" + third;
+            assertEquals(List.of("Chapter.md", numbered + ".md", numbered + suffix + ".md"),
+                    List.copyOf(entries.keySet()));
+            var contents = entries.values().iterator();
+            for (long id : ids) {
+                var single = mockMvc.perform(get("/articles/{id}/export", id).header(HttpHeaders.AUTHORIZATION, bearer))
+                        .andExpect(status().isOk())
+                        .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "text/markdown;charset=UTF-8"))
+                        .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                assertEquals(single, contents.next());
+            }
+        }
+    }
+
+    private long createExportDraft(String bearer, String title, String content) throws Exception {
+        String body = objectMapper.writeValueAsString(Map.of(
+                "title", title, "content", content, "editorType", "MARKDOWN", "status", "DRAFT"));
+        var response = mockMvc.perform(post("/articles").header(HttpHeaders.AUTHORIZATION, bearer)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(jsonPath("$.code").value("200"))
+                .andReturn().getResponse();
+        return objectMapper.readTree(response.getContentAsByteArray()).path("data").asLong();
     }
 
     @Test

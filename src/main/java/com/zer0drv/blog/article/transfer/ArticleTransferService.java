@@ -260,7 +260,7 @@ public class ArticleTransferService {
     }
 
     /**
-     * 打 zip：文件名净化（路径分隔与非法字符→_），同名冲突追加 -<id> 保证条目唯一
+     * 打 zip：文件名净化后重名先追加文章 ID，仍有冲突则继续编号。
      */
     private byte[] buildZip(List<Article> articles) {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
@@ -275,8 +275,12 @@ public class ArticleTransferService {
                 }
                 String entryName = baseName + "." + extension;
                 if (!usedNames.add(entryName)) {
-                    entryName = baseName + "-" + article.getId() + "." + extension;
-                    usedNames.add(entryName);
+                    String withId = baseName + "-" + article.getId();
+                    entryName = withId + "." + extension;
+                    int suffix = 2;
+                    while (!usedNames.add(entryName)) {
+                        entryName = withId + "-" + suffix++ + "." + extension;
+                    }
                 }
                 zos.putNextEntry(new ZipEntry(entryName));
                 zos.write(renderExport(article).getBytes(StandardCharsets.UTF_8));

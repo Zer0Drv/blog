@@ -293,6 +293,31 @@ class ArticleTransferServiceTest {
     }
 
     @Test
+    void exportArticlesZip_resolvesRepeatedCollisionsAfterSanitization() throws IOException {
+        List<String> titles = List.of("A/B", "A?B", "A_B-2", "A_B-2-2", "A_B-2-3");
+        List<Article> articles = new ArrayList<>();
+        for (int i = 0; i < titles.size(); i++) {
+            Article draft = article(i + 1L, 7L, "DRAFT", "MARKDOWN");
+            draft.setTitle(titles.get(i));
+            articles.add(draft);
+        }
+        Article html = article(6L, 7L, "DRAFT", "RICHTEXT");
+        html.setTitle("A/B");
+        articles.add(html);
+        when(articleMapper.selectByIds(anyList())).thenReturn(articles);
+        when(articleTagMapper.selectList(any())).thenReturn(List.of());
+
+        var zip = transferService.exportArticlesZip(List.of(1L, 3L, 4L, 5L, 2L, 6L), jwtOf(7L, "ROLE_AUTHOR"));
+        var entries = unzip(zip.body());
+        assertEquals(List.of("A_B.md", "A_B-2.md", "A_B-2-2.md", "A_B-2-3.md", "A_B-2-4.md", "A_B.html"),
+                List.copyOf(entries.keySet()));
+        var renamed = FrontMatterParser.parse(entries.get("A_B-2-4.md"));
+        assertEquals("A?B", renamed.meta().get("title"));
+        assertEquals("post-2", renamed.meta().get("slug"));
+        assertEquals("# 正文2", renamed.body());
+    }
+
+    @Test
     void exportArticlesZip_authorExportsOwnOnly() {
         when(articleMapper.selectByIds(anyList()))
                 .thenReturn(List.of(article(3L, 7L, "PUBLISHED", "MARKDOWN")));

@@ -83,7 +83,7 @@
 ### 批量导出：`GET /articles/export?ids=1,2,3`
 
 - **权限沿用文章操作鉴权**：须登录（该路径已在安全链单独要求认证，匿名 401）；AUTHOR 只能导自己的，ADMIN 全部；对 AUTHOR 而言他人文章与不存在同语义（`40030`）；普通 USER `40300`
-- 单次最多 200 篇；条目为各文章默认格式文件（front matter + 正文原文），文件名非法字符替换为 `_`，同名冲突追加 `-<id>`；响应 `Content-Type: application/zip`，文件名 `articles-export.zip`
+- 单次最多 200 篇；条目为各文章默认格式文件（front matter + 正文原文），文件名非法字符替换为 `_`。按所选顺序打包，重名时先在扩展名前追加 `-<id>`，若仍重名则依次尝试 `-<id>-2`、`-<id>-3` 等，直到文件名唯一。响应 `Content-Type: application/zip`，文件名 `articles-export.zip`
 
 ### 导入：`POST /articles/import`（`multipart/form-data`，字段名 `file`）
 
