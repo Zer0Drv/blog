@@ -1,5 +1,6 @@
 package com.zer0drv.blog.site.domain;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
@@ -42,9 +43,9 @@ public class SiteConfig {
     private String description;
 
     /**
-     * 更新时间
+     * 由数据库维护，更新配置时不能写回旧时间覆盖 ON UPDATE。
      */
-    @TableField(value = "update_time")
+    @TableField(value = "update_time", updateStrategy = FieldStrategy.NEVER)
     private LocalDateTime updateTime;
 
     /**

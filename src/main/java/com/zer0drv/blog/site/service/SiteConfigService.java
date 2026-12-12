@@ -1,5 +1,6 @@
 package com.zer0drv.blog.site.service;
 
+import java.time.Instant;
 import java.util.Map;
 
 /**
@@ -10,6 +11,11 @@ import java.util.Map;
  * @author Yoruhaki
  */
 public interface SiteConfigService {
+
+    /** 来自同一配置快照，时间仅反映影响订阅源的三个配置键。 */
+    record FeedMetadata(String title, String description, String baseUrl, Instant updatedAt) {}
+
+    FeedMetadata feedMetadata();
 
     /**
      * 读站点配置项；键不存在返回 defaultValue

@@ -11,6 +11,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -125,5 +126,12 @@ class SiteConfigServiceImplTest {
         verify(siteConfigMapper).insert(captor.capture());
         assertEquals("site.icp", captor.getValue().getConfigKey());
         assertEquals("京ICP备xxx", captor.getValue().getConfigValue());
+    }
+
+    @Test
+    void emptyFeedConfigurationHasAStableTimestamp() {
+        when(siteConfigMapper.selectList(any())).thenReturn(List.of());
+        ReflectionTestUtils.invokeMethod(service, "refresh");
+        assertEquals(Instant.EPOCH, service.feedMetadata().updatedAt());
     }
 }
