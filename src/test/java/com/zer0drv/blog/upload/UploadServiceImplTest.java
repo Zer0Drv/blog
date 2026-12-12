@@ -73,7 +73,7 @@ class UploadServiceImplTest {
         assertEquals(mime, result.mediaType());
         ArgumentCaptor<PutObjectArgs> args = ArgumentCaptor.forClass(PutObjectArgs.class);
         verify(minioClient).putObject(args.capture());
-        assertEquals(mime, args.getValue().contentType());
+        assertEquals(mime, args.getValue().contentType().toString());
     }
 
     @Test
