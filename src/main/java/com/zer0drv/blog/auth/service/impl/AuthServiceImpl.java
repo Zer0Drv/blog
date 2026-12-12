@@ -10,6 +10,7 @@ import com.zer0drv.blog.auth.service.EmailCodeService;
 import com.zer0drv.blog.auth.service.TokenService;
 import com.zer0drv.blog.common.exception.BusinessException;
 import com.zer0drv.blog.common.response.StatusCode;
+import com.zer0drv.blog.common.util.ContentUrls;
 import com.zer0drv.blog.common.util.JwtSubjects;
 import com.zer0drv.blog.user.bo.SecurityUser;
 import com.zer0drv.blog.user.domain.User;
@@ -208,6 +209,7 @@ public class AuthServiceImpl implements AuthService {
                     ? "gh_" + githubId + "@oauth.local" : email);
             user.setNickname(Objects.isNull(name) || name.isBlank()
                     ? (Objects.isNull(login) ? username : login) : name);
+            ContentUrls.requireAllowed(avatarUrl);
             user.setAvatar(Objects.isNull(avatarUrl) ? "" : avatarUrl);
             user.setGithubId(githubId);
             user.setRole(UserRole.USER.name());

@@ -2,6 +2,7 @@ package com.zer0drv.blog.upload.service.impl;
 
 import com.zer0drv.blog.common.exception.BusinessException;
 import com.zer0drv.blog.common.response.StatusCode;
+import com.zer0drv.blog.upload.service.UploadQuota;
 import com.zer0drv.blog.upload.service.UploadService;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
@@ -20,7 +21,7 @@ import java.nio.file.Paths;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Objects;
-import java.util.Set;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -35,11 +36,6 @@ public class UploadServiceImpl implements UploadService {
      * 单文件大小上限：5MB（另有 spring.servlet.multipart 配置兜底）
      */
     private static final long MAX_FILE_SIZE = 5L * 1024 * 1024;
-
-    /**
-     * 允许的图片扩展名
-     */
-    private static final Set<String> ALLOWED_EXTENSIONS = Set.of("jpg", "jpeg", "png", "gif", "webp");
 
     private static final DateTimeFormatter MONTH_FORMATTER = DateTimeFormatter.ofPattern("yyyyMM");
 
@@ -66,14 +62,17 @@ public class UploadServiceImpl implements UploadService {
 
     private final ObjectProvider<MinioClient> minioClientProvider;
 
+    private final UploadQuota quota;
+
     public UploadServiceImpl(ObjectProvider<MinioClient> minioClientProvider,
-                             com.zer0drv.blog.sysconfig.service.SysConfigService sysConfig) {
+                             com.zer0drv.blog.sysconfig.service.SysConfigService sysConfig, UploadQuota quota) {
+        this.quota = quota;
         this.sysConfig = sysConfig;
         this.minioClientProvider = minioClientProvider;
     }
 
     @Override
-    public String uploadImage(MultipartFile file) {
+    public UploadedImage uploadImage(long userId, MultipartFile file) {
         if (Objects.isNull(file) || file.isEmpty()) {
             throw new BusinessException(StatusCode.PARAM_INVALID.getCode(), "上传文件不能为空");
         }
@@ -81,17 +80,14 @@ public class UploadServiceImpl implements UploadService {
         if (file.getSize() > maxBytes) {
             throw new BusinessException(StatusCode.FILE_TOO_LARGE.getCode(), "文件大小不能超过 " + maxBytes + " 字节");
         }
-        String contentType = file.getContentType();
-        if (Objects.nonNull(contentType) && !contentType.startsWith("image/")) {
-            throw new BusinessException(StatusCode.FILE_TYPE_NOT_ALLOWED);
-        }
         String extension = resolveExtension(file.getOriginalFilename());
-        String objectName = buildObjectName(extension);
+        ImageFormat format = ImageFormat.validate(file, extension);
         MinioClient minioClient = minioClientOrNull();
-        if (Objects.nonNull(minioClient)) {
-            return uploadToMinio(minioClient, file, objectName, contentType);
-        }
-        return uploadToLocal(file, objectName);
+        quota.reserve(userId);
+        String objectName = buildObjectName(extension);
+        String url = minioClient == null ? uploadToLocal(file, objectName)
+                : uploadToMinio(minioClient, file, objectName, format.mime());
+        return new UploadedImage(url, format.mime());
     }
 
     /**
@@ -192,7 +188,7 @@ public class UploadServiceImpl implements UploadService {
                     .bucket(minioBucket)
                     .object(objectName)
                     .stream(in, file.getSize(), -1L)
-                    .contentType(Objects.nonNull(contentType) ? contentType : "application/octet-stream")
+                    .contentType(contentType)
                     .build());
         } catch (Exception e) {
             log.error("MinIO 上传失败", e);
@@ -225,16 +221,15 @@ public class UploadServiceImpl implements UploadService {
      */
     private String resolveExtension(String originalFilename) {
         if (Objects.isNull(originalFilename)) {
-            throw new BusinessException(StatusCode.FILE_TYPE_NOT_ALLOWED);
+            throw ImageFormat.invalid();
         }
         int dotIndex = originalFilename.lastIndexOf('.');
         if (dotIndex < 0 || dotIndex == originalFilename.length() - 1) {
-            throw new BusinessException(StatusCode.FILE_TYPE_NOT_ALLOWED);
+            throw ImageFormat.invalid();
         }
-        String extension = originalFilename.substring(dotIndex + 1).toLowerCase();
-        if (!ALLOWED_EXTENSIONS.contains(extension)
-                || (sysConfig != null && !sysConfig.getList("blog.upload.allowed-extensions").contains(extension))) {
-            throw new BusinessException(StatusCode.FILE_TYPE_NOT_ALLOWED);
+        String extension = originalFilename.substring(dotIndex + 1).toLowerCase(Locale.ROOT);
+        if (sysConfig != null && !sysConfig.getList("blog.upload.allowed-extensions").contains(extension)) {
+            throw ImageFormat.invalid();
         }
         return extension;
     }

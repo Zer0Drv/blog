@@ -12,6 +12,7 @@ import com.zer0drv.blog.attachment.service.AttachmentReferenceGuard;
 import com.zer0drv.blog.common.exception.BusinessException;
 import com.zer0drv.blog.common.response.PageResult;
 import com.zer0drv.blog.common.response.StatusCode;
+import com.zer0drv.blog.common.util.ContentUrls;
 import com.zer0drv.blog.common.util.JwtSubjects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
@@ -100,6 +101,7 @@ public class SeriesService implements SeriesCatalog, ArticleCascade {
     public ManagedDetail save(Long id, SeriesSaveDTO dto, Jwt jwt) {
         validate(dto, id != null);
         // Same lock order as article/page saves and the attachment cleaner.
+        ContentUrls.requireAllowed(dto.cover());
         attachments.protect(dto.cover());
         long ownerId = JwtSubjects.userIdOf(jwt);
         if (id != null) {

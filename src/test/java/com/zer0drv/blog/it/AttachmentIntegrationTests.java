@@ -1,6 +1,8 @@
 package com.zer0drv.blog.it;
 
+import com.zer0drv.blog.upload.service.UploadQuota;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -9,6 +11,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Base64;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,6 +30,29 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * @author Yoruhaki
  */
 class AttachmentIntegrationTests extends IntegrationTestSupport {
+
+    private static final byte[] PNG = Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jU1sAAAAASUVORK5CYII=");
+
+    @MockitoBean
+    private UploadQuota quota;
+
+    @Test
+    void rejectsInvalidImagesBeforeReservingQuotaOrCreatingAttachments() throws Exception {
+        String username = unique("it_att_type_");
+        long user = seedUser(username, "上传者", "AUTHOR");
+        String bearer = bearerOf(username);
+        for (var file : new MockMultipartFile[]{
+                new MockMultipartFile("file", "a.png", "image/svg+xml", PNG),
+                new MockMultipartFile("file", "a.png", "image/png", "<svg></svg>".getBytes()),
+                new MockMultipartFile("file", "a.png", null, "<html>document</html>".getBytes()),
+                new MockMultipartFile("file", "a.gif", "image/gif", PNG)}) {
+            mockMvc.perform(multipart("/upload/image").file(file).header(HttpHeaders.AUTHORIZATION, bearer))
+                    .andExpect(jsonPath("$.code").value("40023"));
+        }
+        org.mockito.Mockito.verifyNoInteractions(quota);
+        assertEquals(0L, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM attachment WHERE user_id=?", Long.class, user));
+    }
 
     /**
      * 直接预置一条附件记录并返回 id（绕过真实上传，供 CRUD 用例使用）
@@ -48,7 +74,7 @@ class AttachmentIntegrationTests extends IntegrationTestSupport {
         String bearer = bearerOf(username);
 
         MockMultipartFile file = new MockMultipartFile(
-                "file", "it-封面.png", "image/png", new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47});
+                "file", "it-封面.png", "image/jpeg", PNG);
         MvcResult result = mockMvc.perform(multipart("/upload/image")
                         .file(file)
                         .header(HttpHeaders.AUTHORIZATION, bearer))
@@ -166,7 +192,7 @@ class AttachmentIntegrationTests extends IntegrationTestSupport {
 
         // 真实上传（测试环境走本地磁盘 fallback，uploadDir=./uploads）
         MockMultipartFile file = new MockMultipartFile(
-                "file", "it-待删.png", "image/png", new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47});
+                "file", "it-待删.png", "image/jpeg", PNG);
         MvcResult result = mockMvc.perform(multipart("/upload/image")
                         .file(file)
                         .header(HttpHeaders.AUTHORIZATION, bearer))

@@ -41,6 +41,7 @@ import com.zer0drv.blog.category.mapper.CategoryMapper;
 import com.zer0drv.blog.common.exception.BusinessException;
 import com.zer0drv.blog.common.response.PageResult;
 import com.zer0drv.blog.common.response.StatusCode;
+import com.zer0drv.blog.common.util.ContentUrls;
 import com.zer0drv.blog.common.util.JwtSubjects;
 import com.zer0drv.blog.tag.domain.Tag;
 import com.zer0drv.blog.tag.mapper.TagMapper;
@@ -52,8 +53,6 @@ import io.github.linpeilie.Converter;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.jsoup.Jsoup;
-import org.jsoup.safety.Safelist;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.core.Authentication;
@@ -673,6 +672,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         Article active = lockedArticle(id, jwt);
         assertEditRevision(active, editRevision);
         ArticleVersion snapshot = requireVersion(id, version);
+        ContentUrls.requireAllowed(snapshot.getCover());
         attachmentReferences.protect(snapshot.getContent(), snapshot.getCover(), snapshot.getSummary());
         // Historical versions contain content fields, not tags/slug/visibility/lifecycle.
         // Restoring starts from the effective publication rather than mixing unrelated pending edits.
@@ -841,7 +841,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
             return content;
         }
         if (EditorType.RICHTEXT.name().equals(editorType)) {
-            return Jsoup.clean(content, Safelist.relaxed());
+            return ContentUrls.cleanRichText(content);
         }
         return content;
     }
@@ -906,6 +906,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
      * 校验保存入参：编辑器类型、分类存在性、标签存在性
      */
     private void validateSaveDTO(ArticleSaveDTO dto) {
+        ContentUrls.requireAllowed(dto.getCover());
         if (!EditorType.isValid(dto.getEditorType())) {
             throw new BusinessException(StatusCode.EDITOR_TYPE_INVALID);
         }

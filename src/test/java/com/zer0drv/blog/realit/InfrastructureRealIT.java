@@ -186,10 +186,37 @@ class InfrastructureRealIT {
     }
 
     @Test
+    void uploadQuotaIsAtomicAndInvalidImagesConsumeNothing() throws Exception {
+        String key = "blog:upload:daily:" + userId + ":" + LocalDate.now();
+        assertEquals("40023", body(uploadRequest("image/svg+xml")).path("code").asString());
+        assertFalse(redis.hasKey(key));
+        assertEquals(0L, jdbc.queryForObject("SELECT COUNT(*) FROM attachment WHERE user_id=?", Long.class, userId));
+
+        // 模拟只剩一个名额且未设置 TTL 的旧计数键。
+        redis.opsForValue().set(key, "99");
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var start = new CyclicBarrier(2);
+            Callable<String> upload = () -> {
+                start.await(5, TimeUnit.SECONDS);
+                return body(uploadRequest("image/png")).path("code").asString();
+            };
+            var first = pool.submit(upload);
+            var second = pool.submit(upload);
+            var codes = List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS));
+            assertEquals(List.of("200", "40072"), codes.stream().sorted().toList());
+        }
+        assertEquals("100", redis.opsForValue().get(key));
+        assertTrue(redis.getExpire(key) > 0);
+        assertEquals(1L, jdbc.queryForObject("SELECT COUNT(*) FROM attachment WHERE user_id=?", Long.class, userId));
+    }
+
+    @Test
     void minioUploadIsAnonymouslyReadableThenObservedAndPhysicallyDeleted() throws Exception {
-        JsonNode upload=upload();String url=upload.path("url").asString();long id=upload.path("id").asLong();
+        JsonNode upload=ok(uploadRequest("image/gif"));String url=upload.path("url").asString();long id=upload.path("id").asLong();
         var download=http.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(10)).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
         assertEquals(200,download.statusCode());assertArrayEquals(PNG,download.body());
+        assertEquals("image/png", download.headers().firstValue("Content-Type").orElseThrow());
+        assertEquals("image/png", jdbc.queryForObject("SELECT media_type FROM attachment WHERE id=?",String.class,id));
         String key=jdbc.queryForObject("SELECT object_key FROM attachment WHERE id=?",String.class,id);
         assertEquals("MINIO",jdbc.queryForObject("SELECT storage FROM attachment WHERE id=?",String.class,id));
         ok(send("DELETE","/attachments/"+id,null,token,null));
@@ -544,13 +571,17 @@ class InfrastructureRealIT {
     }
 
     private JsonNode upload() throws Exception {
+        return ok(uploadRequest("image/png"));
+    }
+
+    private HttpResponse<String> uploadRequest(String declaredType) throws Exception {
         String boundary="real-it-"+UUID.randomUUID();
-        byte[] prefix=("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"pixel.png\"\r\nContent-Type: image/png\r\n\r\n").getBytes(StandardCharsets.UTF_8);
+        byte[] prefix=("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"pixel.png\"\r\nContent-Type: "+declaredType+"\r\n\r\n").getBytes(StandardCharsets.UTF_8);
         var payload=new java.io.ByteArrayOutputStream();payload.write(prefix);payload.write(PNG);payload.write(("\r\n--"+boundary+"--\r\n").getBytes(StandardCharsets.UTF_8));
         var request=HttpRequest.newBuilder(uri("/upload/image")).timeout(Duration.ofSeconds(15)).header("Authorization","Bearer "+token)
                 .header("X-Requested-With","XMLHttpRequest").header("Content-Type","multipart/form-data; boundary="+boundary)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(payload.toByteArray())).build();
-        return ok(http.send(request,HttpResponse.BodyHandlers.ofString()));
+        return http.send(request,HttpResponse.BodyHandlers.ofString());
     }
     private long createArticle(String title,String content,String status,String visibility) throws Exception {
         var payload=new HashMap<String,Object>(Map.of("title",title,"content",content,"status",status,"visibility",visibility,"editorType","MARKDOWN"));

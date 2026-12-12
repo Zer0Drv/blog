@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.zer0drv.blog.common.exception.BusinessException;
 import com.zer0drv.blog.common.response.StatusCode;
+import com.zer0drv.blog.common.util.ContentUrls;
 import com.zer0drv.blog.user.domain.User;
 import com.zer0drv.blog.user.dto.ProfileUpdateDTO;
 import com.zer0drv.blog.user.mapper.UserMapper;
@@ -39,6 +40,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     @Override
     @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public UserVO updateProfile(Long userId, ProfileUpdateDTO dto) {
+        ContentUrls.requireAllowed(dto.getAvatar());
         attachmentReferences.protect(dto.getAvatar(), dto.getBio());
         User user = requireUser(userId);
         // 仅更新资料三字段与更新时间，密码/角色/状态等其余字段保持原值

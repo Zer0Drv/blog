@@ -7,10 +7,12 @@ import org.springframework.web.multipart.MultipartFile;
  */
 public interface UploadService {
 
+    record UploadedImage(String url, String mediaType) {}
+
     /**
-     * 上传图片（jpg/png/gif/webp，≤5MB），返回可访问的 URL 路径
+     * 上传图片（jpg/png/gif/webp，≤5MB），返回可访问的 URL 与服务端识别的 MIME
      */
-    String uploadImage(MultipartFile file);
+    UploadedImage uploadImage(long userId, MultipartFile file);
 
     /**
      * 物理删除存储对象（附件删除时调用）：MinIO removeObject / 本地磁盘删文件，

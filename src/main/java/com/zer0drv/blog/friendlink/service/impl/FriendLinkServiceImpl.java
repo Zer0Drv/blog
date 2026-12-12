@@ -1,5 +1,6 @@
 package com.zer0drv.blog.friendlink.service.impl;
 
+import com.zer0drv.blog.common.util.ContentUrls;
 import lombok.RequiredArgsConstructor;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -133,6 +134,8 @@ public class FriendLinkServiceImpl extends ServiceImpl<FriendLinkMapper, FriendL
     }
 
     private void applyDto(FriendLink link, FriendLinkSaveDTO dto) {
+        ContentUrls.requireAllowed(dto.getUrl().trim());
+        if (dto.getLogo() != null) ContentUrls.requireAllowed(dto.getLogo().trim());
         link.setName(dto.getName().trim());
         link.setUrl(dto.getUrl().trim());
         link.setLogo(Objects.nonNull(dto.getLogo()) ? dto.getLogo().trim() : "");

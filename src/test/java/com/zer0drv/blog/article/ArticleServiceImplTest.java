@@ -368,7 +368,7 @@ class ArticleServiceImplTest {
         target.setSummary("历史摘要");
         target.setContent("<b>历史正文</b>");
         target.setEditorType(EditorType.RICHTEXT.name());
-        target.setCover("cover.png");
+        target.setCover("/uploads/202501/cover.png");
         target.setCategoryId(5L);
         when(articleVersionMapper.selectOne(any()))
                 // 第一次调用是 requireVersion 取目标版本，第二次是 snapshotVersion 取当前最大版本

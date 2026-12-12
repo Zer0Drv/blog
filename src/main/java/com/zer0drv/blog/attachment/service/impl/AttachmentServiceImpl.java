@@ -36,7 +36,7 @@ public class AttachmentServiceImpl implements AttachmentService {
     private final AttachmentCleanupService cleanup;
 
     @Override
-    public Attachment recordUpload(Long userId, MultipartFile file, String url) {
+    public Attachment recordUpload(Long userId, MultipartFile file, String url, String mediaType) {
         Attachment attachment = new Attachment();
         attachment.setUserId(userId);
         attachment.setGroupId(null);
@@ -45,7 +45,7 @@ public class AttachmentServiceImpl implements AttachmentService {
         // MinIO 返回绝对 URL（{publicUrl}/{bucket}/{object}），本地 fallback 返回 /uploads/** 相对路径
         attachment.setStorage(url.startsWith("http") ? Attachment.STORAGE_MINIO : Attachment.STORAGE_LOCAL);
         attachment.setFilename(Objects.nonNull(file.getOriginalFilename()) ? file.getOriginalFilename() : "");
-        attachment.setMediaType(Objects.nonNull(file.getContentType()) ? file.getContentType() : "");
+        attachment.setMediaType(mediaType);
         attachment.setSizeBytes(file.getSize());
         attachmentMapper.insert(attachment);
         return attachment;
