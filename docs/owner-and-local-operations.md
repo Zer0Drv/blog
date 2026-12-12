@@ -23,6 +23,18 @@ V19 增加刷新会话及用户会话版本，V20 增加所有者操作锁与审
 Pub/Sub 非持久，断线时仍由共享黑名单和每秒连接校验兜底；网关透传 Cookie，
 不独立缓存权限。多机部署应使用同一 Redis 和数据库，本机重启功能不适用于多机编排。
 
+## 生产运行配置
+
+镜像与生产 Compose 均设置 `SPRING_PROFILES_ACTIVE=prod`，独立部署 JAR 时也应显式设置。开发与生产共用 `runtime-settings.yaml` 连接配置，保留 MySQL、Redis、Flyway、GitHub OAuth、JWT 和 8082 端口约定。生产使用 INFO 日志和 MyBatis `NoLoggingImpl`，禁用 SQL 参数输出。上线前准备现有环境变量及可选的邮件配置（`SPRING_MAIL_HOST`、`SPRING_MAIL_PORT`、`SPRING_MAIL_USERNAME`、`SPRING_MAIL_PASSWORD` 和服务商要求的 TLS 选项）。请求响应中的 `X-Request-Id` 对应日志的 `requestId`。
+
+收到停止信号后后端优雅停机，每个生命周期阶段最多等待 25 秒，Compose 等待 35 秒。发布前确保流量已切走，长连接客户端仍需重连。先在隔离环境核对 `/actuator/health`、文章分页、会话与网关访问，再走生产审批。
+
+### 旧镜像的生产配置
+
+回滚仍须通过既有版本、数据库和镜像认证。自托管部署机的工程目录应提前同步本次审核通过的 `docker-compose.prod.yml`、`docker-compose.rollback-prod.yml` 及 `src/main/resources/` 下的 `application-prod.yaml`、`runtime-settings.yaml`。确保容器应用用户可读这两个 YAML 文件，密钥仅通过部署机环境提供。
+
+仅在认证回滚到未内置 `SPRING_PROFILES_ACTIVE=prod` 的旧镜像时，CD 才追加回滚 overlay，把上述两个配置文件只读挂到容器 `/app/config/`。缺少文件会阻断更新。正常发布和已带生产配置的镜像直接使用自身配置。旧镜像须先在隔离环境验证配置兼容，禁止通过切换 `dev` 或降级数据库规避认证。
+
 ## 首个所有者与故障恢复
 
 | 操作者 | 普通用户/作者 | 普通管理员 | 超级管理员 |

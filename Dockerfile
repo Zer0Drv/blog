@@ -22,5 +22,6 @@ COPY --from=build /app/target/*.jar app.jar
 RUN useradd -r -u 10001 app && chown app:app /app
 USER app
 
+ENV SPRING_PROFILES_ACTIVE=prod
 EXPOSE 8082
 ENTRYPOINT ["java", "-jar", "app.jar"]

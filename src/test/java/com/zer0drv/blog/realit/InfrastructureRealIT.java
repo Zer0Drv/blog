@@ -564,6 +564,27 @@ class InfrastructureRealIT {
         if(payload!=null)request.header("Content-Type","application/json");
         return http.send(request.method(method,body).build(),HttpResponse.BodyHandlers.ofString());
     }
+    @Test
+    void oneClickUnsubscribeUsesRealRedisBudgetAndIgnoresOtherCookies() throws Exception {
+        String capability = UUID.randomUUID().toString().replace("-", "");
+        jdbc.update("UPDATE `user` SET article_notify_enabled=1, article_email_notify_enabled=1, "
+                + "article_unsubscribe_token=? WHERE id=?", capability, userId);
+        String key = "blog:unsubscribe:ip:127.0.0.1";
+        redisKeys.add(key);
+        var request = HttpRequest.newBuilder(uri("/subscriptions/unsubscribe?token=" + capability))
+                .header("Cookie", "AUTH_TOKEN=expired")
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString("List-Unsubscribe=One-Click")).build();
+        var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        ok(response);
+        assertTrue(response.headers().firstValue("X-Request-Id").isPresent());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM `user` WHERE id=? AND article_notify_enabled=0 "
+                + "AND article_email_notify_enabled=0 AND article_unsubscribe_token=''", Integer.class, userId));
+        assertTrue(redis.getExpire(key) > 0);
+        redis.opsForValue().set(key, "60", Duration.ofSeconds(30));
+        assertEquals(429, http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode());
+    }
+
     private URI uri(String path) {return URI.create("http://127.0.0.1:"+port+path);}
     private JsonNode body(HttpResponse<String> response) {return mapper.readTree(response.body());}
     private JsonNode ok(HttpResponse<String> response) {assertEquals(200,response.statusCode());var json=body(response);assertEquals("200",json.path("code").asString(),()->json.path("message").asString());return json.path("data");}

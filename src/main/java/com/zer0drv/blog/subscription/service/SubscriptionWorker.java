@@ -15,11 +15,14 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.EventListener;
-import org.springframework.mail.SimpleMailMessage;
+import jakarta.mail.MessagingException;
+import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -35,7 +38,7 @@ public class SubscriptionWorker {
     private final ObjectProvider<JavaMailSender> mail;
     private final AtomicBoolean running = new AtomicBoolean();
     @Value("${blog.subscription.worker-enabled:true}") private boolean enabled;
-    @Value("${spring.mail.username:}") private String from;
+    @Value("${blog.mail.from:${spring.mail.username:}}") private String from;
 
     /** 与文章保存同事务写入持久队列，发布成功即保证任务存在。 */
     @EventListener
@@ -90,19 +93,28 @@ public class SubscriptionWorker {
         }
     }
 
-    private String sendMail(User user, ArticleFeedEntry article) {
+    private String sendMail(User user, ArticleFeedEntry article) throws MessagingException {
         if (!Short.valueOf((short) 1).equals(user.getArticleEmailNotifyEnabled()) || user.getEmail() == null || user.getEmail().isBlank() || user.getEmail().endsWith("@oauth.local")) return "SKIPPED";
         if (!repository.reserveEmail(user.getId())) return "LIMITED";
         JavaMailSender sender = mail.getIfAvailable();
         if (sender == null) { log.info("【dev-email-fallback】订阅邮件 userId={} articleId={}", user.getId(), article.id()); return "DEV"; }
         String base = UrlPaths.trimTrailingSlashes(site.getValue("site.base_url", "http://localhost:5173"));
-        SimpleMailMessage message = new SimpleMailMessage();
+        var mime = sender.createMimeMessage();
+        var message = new MimeMessageHelper(mime, StandardCharsets.UTF_8.name());
         message.setTo(user.getEmail());
         if (from != null && !from.isBlank()) message.setFrom(from);
         message.setSubject("【" + site.getValue("site.name", "Blog") + "】新文章发布");
         message.setText(article.title() + "\n\n阅读：" + base + "/article/" + (article.slug() == null ? article.id() : article.slug())
                 + "\n\n退订：" + base + "/subscription/unsubscribe?token=" + user.getArticleUnsubscribeToken());
-        sender.send(message);
+        // RFC 8058 要求 HTTPS 地址。未配置 HTTPS 的本地站点保留正文中的手动退订链接。
+        var uri = URI.create(base);
+        if ("https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null && uri.getUserInfo() == null
+                && uri.getRawQuery() == null && uri.getRawFragment() == null) {
+            mime.setHeader("List-Unsubscribe", "<" + uri.toASCIIString()
+                    + "/api/subscriptions/unsubscribe?token=" + user.getArticleUnsubscribeToken() + ">");
+            mime.setHeader("List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
+        }
+        sender.send(mime);
         return "SENT";
     }
 }

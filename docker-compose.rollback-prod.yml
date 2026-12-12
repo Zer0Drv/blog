@@ -1,0 +1,16 @@
+# 仅用于通过认证且尚未内置 prod 配置的旧镜像；不要与正常发布一起使用。
+services:
+  backend:
+    volumes:
+      - type: bind
+        source: ./src/main/resources/application-prod.yaml
+        target: /app/config/application-prod.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./src/main/resources/runtime-settings.yaml
+        target: /app/config/runtime-settings.yaml
+        read_only: true
+        bind:
+          create_host_path: false

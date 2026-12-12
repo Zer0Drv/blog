@@ -79,13 +79,13 @@ class ArticleFlowIntegrationTests extends IntegrationTestSupport {
         seedUser(username, "普通用户", "USER");
         String bearer = bearerOf(username);
 
-        // 现状记录：@PreAuthorize 拒绝走 GlobalExceptionHandler，HTTP 200 + 业务码 40300
+        // 现状记录：@PreAuthorize 拒绝走 GlobalExceptionHandler，HTTP 403 + 业务码 40300
         // （与 URL 级 /admin/** 拒绝返回真实 403 不一致，属已知行为）
         mockMvc.perform(post("/articles")
                         .header(HttpHeaders.AUTHORIZATION, bearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"x\",\"content\":\"y\",\"editorType\":\"MARKDOWN\"}"))
-                .andExpect(status().isOk())
+                .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("40300"));
     }
 }

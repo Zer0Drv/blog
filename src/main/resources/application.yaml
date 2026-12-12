@@ -2,7 +2,7 @@ spring:
   application:
     name: blog
   profiles:
-    active: dev
+    default: dev
   servlet:
     multipart:
       # 容器级上限须高于业务校验线（文章导入 2MB / 图片上传 5MB 均在 service 层校验），

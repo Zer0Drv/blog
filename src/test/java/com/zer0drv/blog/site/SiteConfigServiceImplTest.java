@@ -17,6 +17,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -115,6 +116,17 @@ class SiteConfigServiceImplTest {
         // 缓存已刷新
         assertEquals("新站名", service.getValue("site.name", "x"));
         assertFalse(service.getAll().containsKey("unknown.key"));
+    }
+
+    @Test
+    void refreshPicksUpOtherNodesWritesAndKeepsLastGoodSnapshotOnFailure() {
+        when(siteConfigMapper.selectList(any()))
+                .thenReturn(List.of(row("comment.review_required", "true"), row("site.name", "更新")))
+                .thenThrow(new IllegalStateException("Database unavailable"));
+        service.refresh();
+        assertTrue(service.getBool("comment.review_required", false));
+        assertThrows(IllegalStateException.class, service::refresh);
+        assertEquals("更新", service.getValue("site.name", ""));
     }
 
     @Test

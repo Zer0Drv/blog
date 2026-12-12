@@ -1,0 +1,17 @@
+spring:
+  config:
+    import: runtime-settings.yaml
+  lifecycle:
+    timeout-per-shutdown-phase: 25s
+
+server:
+  shutdown: graceful
+
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
+
+logging:
+  level:
+    root: INFO
+    com.zer0drv.blog: INFO

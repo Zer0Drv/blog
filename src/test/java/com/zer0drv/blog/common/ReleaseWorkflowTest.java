@@ -166,14 +166,15 @@ class ReleaseWorkflowTest {
 
     @ParameterizedTest
     @CsvSource(value = {
-            "false|0123456789abcdef0123456789abcdef01234567|0|true",
-            "false|ffffffffffffffffffffffffffffffffffffffff|1|false",
-            "false||1|false",
-            "true||1|false",
-            "true|0123456789abcdef0123456789abcdef01234567|0|true"
+            "false|0123456789abcdef0123456789abcdef01234567|0|true|false",
+            "false|ffffffffffffffffffffffffffffffffffffffff|1|false|false",
+            "false||1|false|false",
+            "true||1|false|false",
+            "true|0123456789abcdef0123456789abcdef01234567|0|true|false",
+            "true|0123456789abcdef0123456789abcdef01234567|0|true|true"
     }, delimiter = '|', nullValues = "")
     void wrongOrUnmarkedImagesCannotUpdateContainers(String rollback, String imageRevision,
-            int expectedExit, boolean shouldUpdate) throws Exception {
+            int expectedExit, boolean shouldUpdate, boolean embeddedProd) throws Exception {
         Path calls = temporary.resolve("compose-calls");
         Path summary = temporary.resolve("summary");
         String script = ((List<?>) job("deploy").get("steps")).stream().map(ReleaseWorkflowTest::map)
@@ -183,14 +184,17 @@ class ReleaseWorkflowTest {
         String stubs = """
                 docker() {
                   if [[ "$*" == *'.Config.Labels'* ]]; then printf '%s\\n' "$FAKE_REVISION";
+                  elif [[ "$*" == *'.Config.Env'* ]]; then printf '%s\\n' "$EMBEDDED_PROD";
                   else printf '%s\\n' '["ghcr.io/zer0drv/blog-backend@sha256:fixture"]'; fi
                 }
                 docker-compose() { printf '%s\\n' "$*" >> "$COMPOSE_CALLS"; }
                 """;
-        int exit = run(stubs + script, Map.of("ROLLBACK", rollback,
+        int exit = run(stubs + script, Map.of("ROLLBACK", rollback, "EMBEDDED_PROD", embeddedProd ? "prod" : "",
                 "BACKEND_TAG", "sha-01234567", "RELEASE_SHA", "0123456789abcdef0123456789abcdef01234567",
                 "FAKE_REVISION", orEmpty(imageRevision), "COMPOSE_CALLS", shellPath(calls),
                 "GITHUB_STEP_SUMMARY", shellPath(summary)));
+        assertEquals(shouldUpdate && Boolean.parseBoolean(rollback) && !embeddedProd,
+                Files.readString(calls).contains("-f docker-compose.rollback-prod.yml up -d"));
         assertEquals(expectedExit, exit, Files.readString(temporary.resolve("log")));
         assertEquals(shouldUpdate, Files.readString(calls).contains("up -d backend"));
     }

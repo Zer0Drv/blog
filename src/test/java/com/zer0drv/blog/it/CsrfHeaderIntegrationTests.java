@@ -1,11 +1,22 @@
 package com.zer0drv.blog.it;
 
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
+
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -22,6 +33,51 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @SpringBootTest(properties = "blog.security.csrf-header-check-enabled=true")
 class CsrfHeaderIntegrationTests extends IntegrationTestSupport {
+
+    @Autowired private StringRedisTemplate redis;
+
+    @Test
+    void unsubscribeAcceptsJsonAndOneClickWithCsrfEnabledAndIgnoresStaleSession() throws Exception {
+        when(redis.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(),
+                eq(List.of("blog:unsubscribe:ip:127.0.0.1")))).thenReturn(1L, 2L, 3L, 4L);
+        long id = seedUser(unique("unsubscribe_"), "订阅测试", "USER");
+        for (boolean json : new boolean[] {true, false}) {
+            String token = UUID.randomUUID().toString().replace("-", "");
+            jdbcTemplate.update("UPDATE `user` SET article_notify_enabled=1, article_email_notify_enabled=1, "
+                    + "article_unsubscribe_token=? WHERE id=?", token, id);
+            var request = post("/subscriptions/unsubscribe").cookie(new Cookie("AUTH_TOKEN", "expired"));
+            if (json) {
+                request.contentType(MediaType.APPLICATION_JSON).content("{\"token\":\"" + token + "\"}");
+            } else {
+                request.contentType(MediaType.APPLICATION_FORM_URLENCODED).queryParam("token", token)
+                        .formField("List-Unsubscribe", "One-Click");
+            }
+            mockMvc.perform(request).andExpect(status().isOk()).andExpect(jsonPath("$.code").value("200"));
+            assertEquals(1, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM `user` WHERE id=? "
+                    + "AND article_notify_enabled=0 AND article_email_notify_enabled=0 "
+                    + "AND article_unsubscribe_token=''", Integer.class, id));
+        }
+
+        mockMvc.perform(post("/subscriptions/unsubscribe").contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .queryParam("token", "a".repeat(32)).formField("List-Unsubscribe", "wrong"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/subscriptions/unsubscribe").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"bad\"}"))
+                .andExpect(jsonPath("$.code").value("40023"));
+    }
+
+    @Test
+    void unsubscribeRateLimitProtectsEvenMalformedPosts() throws Exception {
+        when(redis.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(),
+                eq(List.of("blog:unsubscribe:ip:192.0.2.2")))).thenReturn(61L);
+        mockMvc.perform(post("/subscriptions/unsubscribe").with(request -> {
+                    request.setRemoteAddr("192.0.2.2");
+                    return request;
+                }))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "60"))
+                .andExpect(header().exists("X-Request-Id"));
+    }
 
     @Test
     void mutatingRequestWithoutXrwHeaderReturns403() throws Exception {

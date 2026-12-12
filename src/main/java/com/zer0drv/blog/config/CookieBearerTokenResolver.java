@@ -27,6 +27,8 @@ public class CookieBearerTokenResolver implements BearerTokenResolver {
 
     @Override
     public String resolve(HttpServletRequest request) {
+        // 仅凭邮件令牌退订，浏览器中残留的会话不参与。
+        if (UnsubscribeRateLimitFilter.matches(request)) return null;
         // Refresh authenticates its own HttpOnly credential, even when access has expired.
         if ("/auth/refresh".equals(request.getServletPath()) || "/auth/refresh".equals(request.getRequestURI())) return null;
         Cookie[] cookies = request.getCookies();

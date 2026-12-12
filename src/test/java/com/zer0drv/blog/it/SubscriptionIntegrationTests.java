@@ -13,6 +13,10 @@ import org.springframework.http.MediaType;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.Map;
+import java.util.List;
+import org.springframework.data.redis.core.script.RedisScript;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -132,6 +136,8 @@ class SubscriptionIntegrationTests extends IntegrationTestSupport {
         assertEquals("DEV", jdbcTemplate.queryForObject("SELECT mail_state FROM subscription_delivery WHERE article_id=? AND user_id=?", String.class, article, reader));
         String token = jdbcTemplate.queryForObject("SELECT article_unsubscribe_token FROM `user` WHERE id=?", String.class, reader);
         assertFalse(token.isBlank());
+        when(redis.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(),
+                eq(List.of("blog:unsubscribe:ip:127.0.0.1")))).thenReturn(1L, 2L);
         for (int attempt = 0; attempt < 2; attempt++) {
             mockMvc.perform(post("/subscriptions/unsubscribe").contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(Map.of("token", token))))

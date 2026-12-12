@@ -7,6 +7,7 @@ import com.zer0drv.blog.site.mapper.SiteConfigMapper;
 import com.zer0drv.blog.site.service.SiteConfigService;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
@@ -16,7 +17,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * 站点配置实现：DB 持久化 + 不可变缓存快照（启动加载 + setAll 提交后刷新）。
+ * 站点配置实现：DB 持久化 + 不可变缓存快照（启动加载 + setAll 提交后刷新 + 多实例定时同步）。
  * 不依赖 Redis——配置量小且读多写少，缓存即全部已知键的最新值。
  * 键集合固定为 KNOWN_KEYS：setAll 对未知键静默忽略（防任意键注入）。
  *
@@ -133,9 +134,10 @@ public class SiteConfigServiceImpl implements SiteConfigService {
     }
 
     /**
-     * 从 DB 全量重载缓存
+     * 从 DB 全量重载缓存。串行化定时和提交后的刷新，读取失败时保留旧快照。
      */
-    private synchronized void refresh() {
+    @Scheduled(initialDelay = 5000, fixedDelay = 5000)
+    public synchronized void refresh() {
         List<SiteConfig> rows = siteConfigMapper.selectList(Wrappers.lambdaQuery(SiteConfig.class));
         Map<String, String> loaded = new LinkedHashMap<>();
         for (SiteConfig row : rows) {

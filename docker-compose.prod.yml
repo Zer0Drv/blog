@@ -6,9 +6,11 @@ services:
   backend:
     image: ghcr.io/zer0drv/blog-backend:${BACKEND_TAG:-latest}
     container_name: blog-backend
+    stop_grace_period: 35s
     restart: unless-stopped
     env_file: .env
     environment:
+      SPRING_PROFILES_ACTIVE: prod
       # 容器网络内直连各基础设施服务名（覆盖 .env 里面向宿主的地址）
       DB_HOST: mysql
       DB_PORT: 3306

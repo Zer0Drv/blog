@@ -269,6 +269,17 @@ jobs:
           if [[ "$revision" != "$RELEASE_SHA" ]]; then
             echo '::error::镜像提交标记与通过 CI 的提交不一致，拒绝更新容器'; exit 1
           fi
+          if [[ "$ROLLBACK" == true ]]; then
+            # 旧镜像没有 prod profile，仍需按受审的生产参数启动，不能退回 dev。
+            embedded=$(docker image inspect --format '{{range .Config.Env}}{{if eq . "SPRING_PROFILES_ACTIVE=prod"}}prod{{end}}{{end}}' "$image")
+            if [[ -z "$embedded" ]]; then
+              for file in docker-compose.rollback-prod.yml src/main/resources/{application-prod,runtime-settings}.yaml; do
+                [[ -s "$file" ]] || { echo "::error::缺少旧镜像所需的生产配置 $file"; exit 1; }
+              done
+              compose_args+=(-f docker-compose.rollback-prod.yml)
+              docker-compose "${compose_args[@]}" config --quiet
+            fi
+          fi
           {
             echo "### 后端发布"
             echo "镜像：\`$image\`"
