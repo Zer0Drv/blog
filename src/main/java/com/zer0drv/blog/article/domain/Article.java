@@ -145,8 +145,7 @@ public class Article {
     private LocalDateTime updateTime;
 
     /**
-     * 逻辑删除：0-未删除；1-删除（显式 @TableLogic：全局 logic-delete-field 配置在本工程未生效，
-     * 实测 removeById 走了物理删除，回收站依赖实体级注解保证逻辑删）
+     * 逻辑删除：0-未删除；1-删除
      */
     @TableLogic
     @TableField(value = "deleted")

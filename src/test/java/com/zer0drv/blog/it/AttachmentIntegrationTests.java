@@ -152,6 +152,7 @@ class AttachmentIntegrationTests extends IntegrationTestSupport {
                         .header(HttpHeaders.AUTHORIZATION, bearer))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("200"));
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT deleted FROM attachment_group WHERE id=?", Integer.class, groupId));
         mockMvc.perform(get("/attachments/groups")
                         .header(HttpHeaders.AUTHORIZATION, bearer))
                 .andExpect(status().isOk())

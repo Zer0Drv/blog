@@ -3,6 +3,7 @@ package com.zer0drv.blog.tag.domain;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.zer0drv.blog.tag.vo.TagVO;
 import io.github.linpeilie.annotations.AutoMapper;
@@ -47,6 +48,7 @@ public class Tag {
     /**
      * 逻辑删除：0-未删除；1-删除
      */
+    @TableLogic
     @TableField(value = "deleted")
     private Short deleted;
 }

@@ -411,7 +411,9 @@ Flyway 迁移位于 `src/main/resources/db/migration/`：
 
 文章系列的 API、权限、实时可见性、附件引用与发布回滚边界见 [文章系列](docs/article-series.md)。
 
-逻辑删除约定：全局字段 `deleted`（`0` 未删 / `1` 已删）；`Article`/`ArticleVersion`/`Comment`/`Attachment`/`SiteConfig` 使用实体级 `@TableLogic`（原因见实战笔记）。点赞/收藏类关联实体不映射 `deleted`，取消走物理删除。
+所有映射 `deleted` 的实体都显式使用 `@TableLogic`，与全局配置一致（`0` 未删，`1` 已删）。点赞、收藏、文章标签关联等无 `deleted` 的表使用物理删除。
+
+标签和敏感词的唯一键覆盖已删除行。重新创建同名项会恢复原 ID，无需迁移历史数据。删除标签时清理的文章关联不会自动恢复。Markdown 导入复用有效标签，恢复已删标签，缺失时才新建。手动重复创建有效标签仍返回 `40035`，重复添加敏感词返回成功。其他未单独处理的唯一键冲突返回业务码 `40902`。
 
 ## 测试与 CI/CD
 
@@ -437,7 +439,7 @@ Flyway 迁移位于 `src/main/resources/db/migration/`：
 - **`jwt.secret` 无默认值**：必须环境变量注入（≥32 字节），未配置/强度不足启动 fail-fast；compose 与 `.env.example` 同样不落任何默认口令。
 - **X-Forwarded-For 默认不信任**：仅在 `blog.security.trust-proxy-headers=true`（可信反代后）才解析，伪造 XFF 无法绕过验证码/限流；登录另有按用户名维度的失败计数兜底。
 - **MinIO 官方镜像已 EOL**：`minio/minio` 与 `minio/mc` 从 Docker Hub 整体下架，compose 改用 pin 版本的 `alpine/minio`（非 root 运行；从旧官方镜像迁移数据卷需先 `down -v` 重建）；bucket 创建与匿名下载策略改由后端启动自检（`MinioConfig#minioBucketCheck`，幂等）保证。
-- **MP 全局 `logic-delete-field` 配置实测不生效**，上述五个实体改用实体级 `@TableLogic`。
+- **H2 测试加载主配置**。集成测试使用 `@ActiveProfiles("test")` 叠加 `application-test.yaml`，避免同名测试文件遮蔽主配置。真实依赖测试独立加载 `application-real-it.yaml`，使用相同的逻辑删除规则。
 - **`publish_time` 写入统一截断到秒**：DATETIME 秒精度会四舍五入，带纳秒的 `now()` 可能进位到未来，导致定时发布可见性谓词竞态。
 - **Spring Boot 4.1.4 不存在**：需求文档指定 4.1.4，但 Maven Central / 阿里云 4.1.x 仅到 4.1.1；Flyway 的 MySQL 模块名是 `flyway-mysql`（`flyway-database-mysql` 双仓 404）。
 - **`.env` 里 `GITHUB_CLIENT_ID=` 留空会炸启动**：空值会覆盖 `application-dev.yaml` 的 `replace-me` 占位，`clientRegistrationRepository` 装配时抛 `Client id of registration 'github' must not be empty`（2026-10-02 实测）。不接 OAuth 就保持注释，别留空赋值（`.env.example` 已改）。

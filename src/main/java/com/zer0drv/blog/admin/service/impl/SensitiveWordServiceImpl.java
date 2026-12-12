@@ -49,15 +49,7 @@ public class SensitiveWordServiceImpl extends ServiceImpl<SensitiveWordMapper, S
 
     @Override
     public void add(String word) {
-        String trimmed = word.trim();
-        long exists = count(Wrappers.lambdaQuery(SensitiveWord.class).eq(SensitiveWord::getWord, trimmed));
-        if (exists > 0) {
-            // 去重：重复词静默成功
-            return;
-        }
-        SensitiveWord sensitiveWord = new SensitiveWord();
-        sensitiveWord.setWord(trimmed);
-        save(sensitiveWord);
+        getBaseMapper().addOrRestore(word.trim());
         invalidateWordCache();
     }
 

@@ -3,13 +3,14 @@ package com.zer0drv.blog.social.domain;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 import java.time.LocalDateTime;
 
 /**
- * 私信表（v1 轮询；deleted 走 MyBatis-Plus 全局逻辑删除）
+ * 私信表（v1 轮询；deleted 走逻辑删除）
  *
  * @author Yoruhaki
  */
@@ -56,6 +57,7 @@ public class PrivateMessage {
     /**
      * 逻辑删除：0-未删除；1-删除
      */
+    @TableLogic
     @TableField(value = "deleted")
     private Short deleted;
 }

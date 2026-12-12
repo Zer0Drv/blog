@@ -17,12 +17,10 @@ import com.zer0drv.blog.category.mapper.CategoryMapper;
 import com.zer0drv.blog.common.exception.BusinessException;
 import com.zer0drv.blog.common.response.StatusCode;
 import com.zer0drv.blog.common.util.JwtSubjects;
-import com.zer0drv.blog.tag.domain.Tag;
-import com.zer0drv.blog.tag.mapper.TagMapper;
+import com.zer0drv.blog.tag.api.TagCatalog;
 import com.zer0drv.blog.user.enums.UserRole;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -69,8 +67,7 @@ import java.util.zip.ZipOutputStream;
  * 外链图片保留原样并把清单随响应返回（待转存清单，不在导入链路远程拉取）。
  *
  * <p>归属 article 模块内部服务：文章创建复用 {@link ArticleService#create}（含
- * RICHTEXT 的 jsoup 清洗与 content_text 生成），跨模块仅按现有先例直读
- * tag / category 的 Mapper（ArchUnit 红线只管 article / interaction→comment 方向）。
+ * RICHTEXT 的 jsoup 清洗与 content_text 生成），标签经 {@link TagCatalog} 解析，分类只读。
  *
  * @author Yoruhaki
  */
@@ -167,7 +164,7 @@ public class ArticleTransferService {
     private final ArticleService articleService;
     private final ArticleMapper articleMapper;
     private final ArticleTagMapper articleTagMapper;
-    private final TagMapper tagMapper;
+    private final TagCatalog tagCatalog;
     private final CategoryMapper categoryMapper;
 
     /* ================================ 导出 ================================ */
@@ -315,7 +312,7 @@ public class ArticleTransferService {
             return List.of();
         }
         List<Long> tagIds = relations.stream().map(ArticleTag::getTagId).toList();
-        return tagMapper.selectByIds(tagIds).stream().map(Tag::getName).toList();
+        return tagCatalog.namesByIds(tagIds);
     }
 
     private String categoryNameOf(Long categoryId) {
@@ -618,20 +615,7 @@ public class ArticleTransferService {
                 warnings.add("标签「" + name.substring(0, TAG_NAME_MAX_LENGTH) + "…」名称过长，已跳过");
                 continue;
             }
-            Tag tag = tagMapper.selectOne(Wrappers.lambdaQuery(Tag.class).eq(Tag::getName, name));
-            if (Objects.isNull(tag)) {
-                try {
-                    tag = new Tag();
-                    tag.setName(name);
-                    tagMapper.insert(tag);
-                } catch (DuplicateKeyException e) {
-                    // 并发导入同名标签：唯一键冲突后重查
-                    tag = tagMapper.selectOne(Wrappers.lambdaQuery(Tag.class).eq(Tag::getName, name));
-                }
-            }
-            if (Objects.nonNull(tag)) {
-                ids.add(tag.getId());
-            }
+            ids.add(tagCatalog.resolveForImport(name));
         }
         return ids;
     }

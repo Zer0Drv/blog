@@ -2,6 +2,7 @@ package com.zer0drv.blog;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
 
 /**
  * Spring 上下文烟雾测试：加载完整应用上下文（H2 内存库替代 MySQL，MinIO 关闭，
@@ -9,6 +10,7 @@ import org.springframework.boot.test.context.SpringBootTest;
  *
  * @author Yoruhaki
  */
+@ActiveProfiles("test")
 @SpringBootTest
 class BlogApplicationTests {
 

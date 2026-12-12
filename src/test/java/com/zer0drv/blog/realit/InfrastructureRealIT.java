@@ -543,6 +543,48 @@ class InfrastructureRealIT {
         }
     }
 
+    @Test
+    void deletedDictionaryEntriesCanBeRecreatedAndImportedOnMysql() throws Exception {
+        String name = "tag_" + username;
+        String word = "word_" + username;
+        try {
+            var tag = Map.of("name", name);
+            long id = ok(send("POST", "/tags", tag, token, null)).asLong();
+            ok(send("DELETE", "/tags/" + id, null, token, null));
+            assertEquals(1, jdbc.queryForObject("SELECT deleted FROM tag WHERE id=?", Integer.class, id));
+            assertEquals(id, ok(send("POST", "/tags", tag, token, null)).asLong());
+            assertEquals("40035", body(send("POST", "/tags", tag, token, null)).path("code").asString());
+            ok(send("DELETE", "/tags/" + id, null, token, null));
+
+            String boundary = "real-it-" + UUID.randomUUID();
+            String payload = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"post.md\"\r\n"
+                    + "Content-Type: text/markdown\r\n\r\n---\ntitle: 文章\ntags: [" + name + "]\n---\n\n正文\r\n--"
+                    + boundary + "--\r\n";
+            var request = HttpRequest.newBuilder(uri("/articles/import")).timeout(Duration.ofSeconds(15))
+                    .header("Authorization", "Bearer " + token).header("X-Requested-With", "XMLHttpRequest")
+                    .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                    .POST(HttpRequest.BodyPublishers.ofString(payload)).build();
+            long draft = ok(http.send(request, HttpResponse.BodyHandlers.ofString()))
+                    .path("imported").path(0).path("id").asLong();
+            assertEquals(id, jdbc.queryForObject("""
+                    SELECT t.id FROM tag t JOIN article_tag atg ON t.id=atg.tag_id
+                    WHERE atg.article_id=? AND t.deleted=0
+                    """, Long.class, draft));
+
+            var entry = Map.of("word", word);
+            ok(send("POST", "/admin/sensitive-words", entry, token, null));
+            long wordId = jdbc.queryForObject("SELECT id FROM sensitive_word WHERE word=?", Long.class, word);
+            ok(send("DELETE", "/admin/sensitive-words/" + wordId, null, token, null));
+            assertEquals(1, jdbc.queryForObject("SELECT deleted FROM sensitive_word WHERE id=?", Integer.class, wordId));
+            ok(send("POST", "/admin/sensitive-words", entry, token, null));
+            ok(send("POST", "/admin/sensitive-words", entry, token, null));
+            assertEquals(wordId, jdbc.queryForObject("SELECT id FROM sensitive_word WHERE word=? AND deleted=0", Long.class, word));
+        } finally {
+            jdbc.update("DELETE FROM tag WHERE name=?", name);
+            jdbc.update("DELETE FROM sensitive_word WHERE word=?", word);
+        }
+    }
+
     private JsonNode upload() throws Exception {
         String boundary="real-it-"+UUID.randomUUID();
         byte[] prefix=("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"pixel.png\"\r\nContent-Type: image/png\r\n\r\n").getBytes(StandardCharsets.UTF_8);
