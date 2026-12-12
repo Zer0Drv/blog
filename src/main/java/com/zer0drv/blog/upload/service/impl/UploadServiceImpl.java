@@ -84,7 +84,7 @@ public class UploadServiceImpl implements UploadService {
         ImageFormat format = ImageFormat.validate(file, extension);
         MinioClient minioClient = minioClientOrNull();
         quota.reserve(userId);
-        String objectName = buildObjectName(extension);
+        String objectName = buildObjectName(format);
         String url = minioClient == null ? uploadToLocal(file, objectName)
                 : uploadToMinio(minioClient, file, objectName, format.mime());
         return new UploadedImage(url, format.mime());
@@ -173,9 +173,9 @@ public class UploadServiceImpl implements UploadService {
     /**
      * 对象名/文件名：{yyyyMM}/{uuid}.{ext}
      */
-    private String buildObjectName(String extension) {
+    private String buildObjectName(ImageFormat format) {
         String month = LocalDate.now().format(MONTH_FORMATTER);
-        String filename = UUID.randomUUID().toString().replace("-", "") + "." + extension;
+        String filename = UUID.randomUUID().toString().replace("-", "") + "." + format.storageExtension();
         return month + "/" + filename;
     }
 

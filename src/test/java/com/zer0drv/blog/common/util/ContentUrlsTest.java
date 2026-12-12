@@ -1,6 +1,7 @@
 package com.zer0drv.blog.common.util;
 
 import com.zer0drv.blog.common.exception.BusinessException;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -10,6 +11,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ContentUrlsTest {
+    @Test
+    void handlesDeepUploadPathsWithoutRecursion() {
+        String path = "/uploads/" + "sub/".repeat(10_000);
+        assertDoesNotThrow(() -> ContentUrls.requireAllowed(path + "image.png"));
+        assertThrows(BusinessException.class, () -> ContentUrls.requireAllowed(path + "image.png/"));
+    }
+
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"https://example.org/path", "HTTP://localhost:9000/a.png?size=64", "/uploads/202611/photo.jpg"})

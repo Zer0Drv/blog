@@ -12,7 +12,9 @@ import java.util.regex.Pattern;
 
 /** 公开内容的 URL 校验与富文本清洗。可选字段仍允许留空。 */
 public final class ContentUrls {
-    private static final Pattern UPLOAD_PATH = Pattern.compile("/uploads/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+[.][a-zA-Z0-9]+");
+    private static final String UPLOAD_PREFIX = "/uploads/";
+    private static final Pattern DIRECTORY = Pattern.compile("[a-zA-Z0-9_-]+");
+    private static final Pattern FILENAME = Pattern.compile("[a-zA-Z0-9_-]+[.][a-zA-Z0-9]+");
     private static final Cleaner CLEANER = new Cleaner(Safelist.relaxed().preserveRelativeLinks(true));
 
     private ContentUrls() {}
@@ -26,12 +28,20 @@ public final class ContentUrls {
     private static boolean allowed(String value) {
         try {
             URI uri = new URI(value);
-            if (value.startsWith("/uploads/")) return UPLOAD_PATH.matcher(uri.getRawPath()).matches();
+            if (value.startsWith(UPLOAD_PREFIX)) return allowedUploadPath(uri.getRawPath());
             return ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
                     && uri.getHost() != null;
         } catch (URISyntaxException e) {
             return false;
         }
+    }
+
+    private static boolean allowedUploadPath(String path) {
+        String[] parts = path.substring(UPLOAD_PREFIX.length()).split("/", -1);
+        for (int i = 0; i < parts.length - 1; i++) {
+            if (!DIRECTORY.matcher(parts[i]).matches()) return false;
+        }
+        return FILENAME.matcher(parts[parts.length - 1]).matches();
     }
 
     public static String cleanRichText(String html) {

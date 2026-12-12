@@ -77,6 +77,16 @@ class UploadServiceImplTest {
     }
 
     @Test
+    void localStorageUsesServerGeneratedNameAndCanonicalExtension() throws Exception {
+        var bytes = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "jpg", bytes));
+        var file = new MockMultipartFile("file", "portrait.JPEG", "image/jpeg", bytes.toByteArray());
+        var result = service(null, false).uploadImage(7, file);
+        assertTrue(result.url().matches("/uploads/[0-9]{6}/[0-9a-f]{32}[.]jpg"));
+        assertTrue(Files.isRegularFile(tempDir.resolve(result.url().substring("/uploads/".length()))));
+    }
+
+    @Test
     void quotaDeniedStopsStorage() throws Exception {
         UploadServiceImpl service = service(providerReturning(minioClient), true);
         doThrow(new BusinessException(StatusCode.UPLOAD_DAILY_LIMIT_EXCEEDED)).when(quota).reserve(7);

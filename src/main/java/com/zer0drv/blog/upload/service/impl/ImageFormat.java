@@ -8,7 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.HexFormat;
 import java.util.Locale;
-import java.util.Set;
+import java.util.List;
 
 /** 仅读取有限的文件头。类型和存储 MIME 由内容决定，文件名只能进一步限制可接受的格式。 */
 enum ImageFormat {
@@ -18,11 +18,16 @@ enum ImageFormat {
     WEBP("image/webp", "webp");
 
     private final String mime;
-    private final Set<String> extensions;
+    private final List<String> extensions;
 
     ImageFormat(String mime, String... extensions) {
         this.mime = mime;
-        this.extensions = Set.of(extensions);
+        this.extensions = List.of(extensions);
+    }
+
+    // 存储名只使用格式定义中的首选扩展名，原文件名仅参与校验。
+    String storageExtension() {
+        return extensions.getFirst();
     }
 
     String mime() {
