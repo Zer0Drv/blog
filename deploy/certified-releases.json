@@ -37,6 +37,18 @@
         "ab8714fed0a235843de1dedd68a889d7bc9ec157"
       ],
       "evidence": "Original successful main CD 39962683845 binds this exact tag and immutable digest. The V20 rollback compatibility workflow validates the exact frontend/backend checkouts and production-preview browser suite before approval. This baseline differs from 04c5b513 only in comments/documentation; no schema downgrade or pre-TOTP backend is certified."
+    },
+    {
+      "tag": "sha-6807acfc",
+      "sha": "6807acfc34e78d5cf6abebc34dbc0c3a680b26e1",
+      "runId": "48723137833",
+      "schema": "25",
+      "schemaChecksum": -749189250,
+      "frontendShas": [
+        "03b812c5a123ec088b1d1d16743b5ed57d001f75"
+      ],
+      "digest": "sha256:c764658b9e751bb146669ee49409066a38eea5e3275277cdae4bd8ca79ad8a67",
+      "evidence": "Original main CD 48723137833 verified the immutable tag push. https://github.com/Zer0Drv/blog/actions/runs/48969808892 checked historical jobs, Flyway V25 checksum, clean exact source identities and production-preview Chromium flows. No production rollback was executed."
     }
   ]
 }
