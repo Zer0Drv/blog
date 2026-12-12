@@ -48,6 +48,16 @@ MySQL/Redis/MinIO 运行完整 Chromium 业务流程。当前两组各覆盖登�
 **尚未执行生产历史版本回滚**，不能勾选 #58 的实际回滚验收。
 定时备份沿用所有者暂缓决定，异地副本/告警及持续 RPO 目标也未因此完成。
 
+## V25 精确组合认证
+
+[原始发布 48723137833](https://github.com/Zer0Drv/blog/actions/runs/48723137833)
+的后端 `6807acfc34e78d5cf6abebc34dbc0c3a680b26e1` 与前端
+`03b812c5a123ec088b1d1d16743b5ed57d001f75` 已通过
+[历史推送摘要、迁移和隔离 Chromium 验证](https://github.com/Zer0Drv/blog/actions/runs/48969808892)。
+只适用于 V25、checksum `-749189250` 且零失败迁移。镜像摘要见
+[后端证书](../deploy/certified-releases.json)。这是本轮修复之前的程序，不能替代
+对回滚后行为和生产配置的复核。没有执行线上回滚。
+
 ## 最新迁移与候选组合
 
 工作流按数字顺序读取最新 Flyway 迁移并按 UTF-8 逐行计算校验值。新增迁移但尚无对应
