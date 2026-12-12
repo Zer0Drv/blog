@@ -24,6 +24,12 @@ public interface EmailCodeService {
      */
     void sendCode(String scene, String email);
 
+    /** 必须在查询邮箱归属前占用冷却窗口。 */
+    boolean reserveReset(String email);
+
+    /** 已占用冷却窗口且邮箱存在时异步发码。 */
+    void sendReservedReset(String email);
+
     /**
      * 校验验证码（成功即消费，不可复用）。
      * 失败计数（#3）：同一 scene+email 连续失败 5 次即作废当前验证码（需重新发送）。

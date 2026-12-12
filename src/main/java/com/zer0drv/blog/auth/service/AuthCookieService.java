@@ -31,6 +31,9 @@ public class AuthCookieService {
     @Value("${blog.auth.cookie.name:AUTH_TOKEN}")
     private String cookieName;
 
+    @Value("${blog.auth.cookie.refresh-path:${AUTH_REFRESH_COOKIE_PATH:/api/auth/refresh}}")
+    private String refreshPath;
+
     @Value("${blog.auth.cookie.secure:true}")
     private boolean secure;
 
@@ -61,7 +64,7 @@ public class AuthCookieService {
 
     public void writeRefreshCookie(HttpServletResponse response, String token, long maxAge) {
         response.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie.from("REFRESH_TOKEN", token)
-                .httpOnly(true).secure(secure).path("/api/auth/refresh")
+                .httpOnly(true).secure(secure).path(refreshPath)
                 .maxAge(Duration.ofSeconds(Math.max(0, maxAge))).sameSite(activeSameSite()).build().toString());
     }
 

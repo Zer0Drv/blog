@@ -123,6 +123,7 @@ class NotificationMailServiceImplTest {
 
     @Test
     void send_happyPath_sendsWithSiteConfig() {
+        org.springframework.test.util.ReflectionTestUtils.setField(mailService, "from", "blog@example.com");
         when(userService.getById(9L)).thenReturn(user(9L, "a@example.com", (short) 1));
         when(mailSenderProvider.getIfAvailable()).thenReturn(mailSender);
         when(siteConfigServiceProvider.getIfAvailable()).thenReturn(siteConfigService);
@@ -134,6 +135,7 @@ class NotificationMailServiceImplTest {
         ArgumentCaptor<SimpleMailMessage> captor = ArgumentCaptor.forClass(SimpleMailMessage.class);
         verify(mailSender).send(captor.capture());
         SimpleMailMessage message = captor.getValue();
+        assertEquals("blog@example.com", message.getFrom());
         assertEquals("【我的站】你有新的评论互动", message.getSubject());
         assertEquals("a@example.com", message.getTo()[0]);
         assertFalse(message.getText().contains("评论人甲"));

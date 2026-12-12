@@ -76,6 +76,7 @@ public enum StatusCode {
     // 40081–40084 已由 TotpService 使用。
     SERIES_NOT_EXIST("40085", "系列不存在"),
     SERIES_SLUG_EXISTS("40086", "slug 已被其他系列占用"),
+    CAPTCHA_TOO_FREQUENT("40087", "图形验证码获取过于频繁，请稍后再试"),
     SERIES_CONFLICT("40900", "系列已被其他操作修改，请重新加载后再保存"),
     ARTICLE_EDIT_CONFLICT("40901", "文章已被其他操作修改，当前内容未保存，请重新加载后比较修改"),
     NOT_AUTHOR("40301", "仅作者本人或管理员可操作"),

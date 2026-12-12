@@ -232,20 +232,40 @@ class AuthServiceImplTest {
         assertEquals(42L, saved.getGithubId());
     }
 
-    @Test
-    void loginByGithub_sameEmail_bindsExistingAccount() {
-        User existing = user(9L, UserRole.USER.name(), (short) 0);
-        // 第一次按 githubId 查未命中，第二次按邮箱查到既有账号
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(shorts = {0, 1})
+    void loginByGithub_sameEmail_neverMutatesExistingAccount(short status) {
+        User existing = user(9L, UserRole.ADMIN.name(), status);
         when(userService.getOne(any())).thenReturn(null, existing);
-        when(userService.updateById(any(User.class))).thenReturn(true);
-        when(totpService.primary(9L, null)).thenReturn(Map.of("access_token", "bound-token"));
 
-        Map<String, String> result = authService.loginByGithub(55L, "octo", null, null, "user9@example.com");
-
-        assertEquals("bound-token", result.get("access_token"));
-        assertEquals(55L, existing.getGithubId());
-        verify(userService).updateById(existing);
+        assertThrows(BusinessException.class,
+                () -> authService.loginByGithub(55L, "octo", null, null, "user9@example.com"));
+        org.junit.jupiter.api.Assertions.assertNull(existing.getGithubId());
+        verify(userService, never()).updateById(any(User.class));
         verify(userService, never()).save(any());
+        org.mockito.Mockito.verifyNoInteractions(totpService);
+    }
+
+    @Test
+    void register_duplicateRace_returnsBusinessError() {
+        var dto = new RegisterDTO();
+        dto.setUsername("bob");
+        dto.setEmail("bob@example.com");
+        dto.setCode("123456");
+        dto.setPassword("Bob-123456");
+        when(emailCodeService.verify(anyString(), anyString(), anyString())).thenReturn(true);
+        when(userService.save(any())).thenThrow(new org.springframework.dao.DuplicateKeyException("duplicate"));
+        var exception = assertThrows(BusinessException.class, () -> authService.register(dto));
+        assertEquals(StatusCode.USER_CREATE_FAILED.getCode(), exception.getCode());
+        org.mockito.Mockito.verifyNoInteractions(tokenService);
+    }
+
+    @Test
+    void resetCooldown_returnsSilentlyBeforeCheckingUser() {
+        authService.sendPasswordResetCode("bob@example.com");
+        verify(emailCodeService).reserveReset("bob@example.com");
+        org.mockito.Mockito.verifyNoInteractions(userService);
+        verify(emailCodeService, never()).sendReservedReset(anyString());
     }
 
     // ---------- 找回密码 ----------
@@ -255,18 +275,20 @@ class AuthServiceImplTest {
         // #9 防注册状态枚举：未注册邮箱不再抛 EMAIL_NOT_REGISTERED，静默返回且不发码
         when(userService.count(any())).thenReturn(0L);
 
+        when(emailCodeService.reserveReset("ghost@example.com")).thenReturn(true);
         authService.sendPasswordResetCode("ghost@example.com");
 
-        verify(emailCodeService, never()).sendCode(anyString(), anyString());
+        verify(emailCodeService, never()).sendReservedReset(anyString());
     }
 
     @Test
     void sendPasswordResetCode_registeredEmail_sendsResetSceneCode() {
         when(userService.count(any())).thenReturn(1L);
 
+        when(emailCodeService.reserveReset("bob@example.com")).thenReturn(true);
         authService.sendPasswordResetCode("bob@example.com");
 
-        verify(emailCodeService).sendCode(EmailCodeService.SCENE_RESET, "bob@example.com");
+        verify(emailCodeService).sendReservedReset("bob@example.com");
     }
 
     @Test
@@ -294,12 +316,13 @@ class AuthServiceImplTest {
                 .thenReturn(true);
         when(userService.getOne(any())).thenReturn(user);
         when(passwordEncoder.encode("newpass1")).thenReturn("ENCODED2");
-        when(userService.updateById(any(User.class))).thenReturn(true);
+        when(userService.update(any(User.class), any())).thenReturn(true);
 
         authService.resetPassword(dto);
 
-        assertEquals("ENCODED2", user.getPassword());
-        verify(userService).updateById(user);
+        var change = ArgumentCaptor.forClass(User.class);
+        verify(userService).update(change.capture(), any());
+        assertEquals("ENCODED2", change.getValue().getPassword());
         // #9：重置后吊销全部历史 token
         verify(tokenService).blackUserTokens(5L);
     }

@@ -44,9 +44,10 @@ public class TotpController {
         var codes = totp.regenerate(JwtSubjects.userIdOf(jwt), dto.password(), dto.code());
         cookies.clearTokenCookie(response); return Result.ok(codes);
     }
-    @PostMapping("/login") public Result<Map<String, String>> login(@Valid @RequestBody Login dto, HttpServletRequest request,
+    @PostMapping("/login") public Result<Map<String, Long>> login(@Valid @RequestBody Login dto, HttpServletRequest request,
                                                                    HttpServletResponse response) {
         var result = totp.complete(dto.challenge(), dto.code());
-        cookies.writeTokenCookie(response, result.get("access_token"), request.getHeader("User-Agent")); return Result.ok(result);
+        cookies.writeTokenCookie(response, result.get("access_token"), request.getHeader("User-Agent"));
+        return Result.ok(Map.of("expiresIn", cookies.getExpiresInSeconds()));
     }
 }

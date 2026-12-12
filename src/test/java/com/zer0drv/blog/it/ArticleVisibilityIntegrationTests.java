@@ -264,7 +264,7 @@ class ArticleVisibilityIntegrationTests extends IntegrationTestSupport {
         mockMvc.perform(post("/articles/{id}/password", id)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"pwd-1234\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.code").value("40066"));
-        Mockito.when(stringRedisTemplate.opsForValue().get("captcha:article-password:it-captcha")).thenReturn("abcd");
+        Mockito.when(stringRedisTemplate.opsForValue().getAndDelete("captcha:article-password:it-captcha")).thenReturn("abcd");
         mockMvc.perform(post("/articles/{id}/password", id)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"password\":\"pwd-1234\",\"captchaId\":\"it-captcha\",\"captchaCode\":\"abcd\"}"))

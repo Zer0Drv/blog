@@ -1,5 +1,10 @@
 package com.zer0drv.blog.realit;
 
+import com.zer0drv.blog.auth.oauth2.OAuthCodeStore;
+import com.zer0drv.blog.auth.service.AuthService;
+import com.zer0drv.blog.auth.service.EmailCodeService;
+import com.zer0drv.blog.auth.service.TotpCrypto;
+import com.zer0drv.blog.common.exception.BusinessException;
 import com.zer0drv.blog.auth.service.TokenService;
 import com.zer0drv.blog.auth.validator.BlacklistJwtValidator;
 import com.zer0drv.blog.common.captcha.CaptchaService;
@@ -53,6 +58,9 @@ class InfrastructureRealIT {
     @Autowired private MinioClient minio;
     @Autowired private ObjectMapper mapper;
     @Autowired private JwtDecoder decoder;
+    @Autowired private EmailCodeService emails;
+    @Autowired private OAuthCodeStore oauth;
+    @Autowired private AuthService auth;
     @Autowired private TokenService tokens;
     @Autowired private com.zer0drv.blog.auth.service.RefreshSessionService refreshSessions;
     @Autowired private CaptchaService captcha;
@@ -290,10 +298,121 @@ class InfrastructureRealIT {
         assertEquals(403,response.statusCode());
     }
 
+    @Test
+    void captchaIssuanceIsBoundedPerIpAndOnlyOneConsumerWins() throws Exception {
+        String ip = "it-" + username;
+        String counter = "captcha:generate:" + ip;
+        redisKeys.add(counter);
+        var challenge = captcha.generate("login", ip);
+        String id = challenge.get("captchaId");
+        String key = "captcha:login:" + id;
+        redisKeys.add(key);
+        String answer = redis.opsForValue().get(key);
+        assertNotNull(answer);
+        assertTrue(redis.getExpire(counter) > 0);
+        redis.opsForValue().set(counter, "30", Duration.ofSeconds(60));
+        var limit = assertThrows(BusinessException.class, () -> captcha.generate("comment", ip));
+        assertEquals("40087", limit.getCode());
+        assertSingleWinner(() -> {
+            try {
+                captcha.verifyForced("login", id, answer);
+                return true;
+            } catch (BusinessException e) {
+                assertEquals("40066", e.getCode());
+                return false;
+            }
+        });
+        assertFalse(redis.hasKey(key));
+    }
+
+    private void assertSingleWinner(Callable<Boolean> verify) throws Exception {
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var start = new CyclicBarrier(4);
+            var calls = new ArrayList<Future<Boolean>>();
+            for (int i = 0; i < 4; i++) calls.add(executor.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                return verify.call();
+            }));
+            int successes = 0;
+            for (var call : calls) if (call.get(15, TimeUnit.SECONDS)) successes++;
+            assertEquals(1, successes);
+        }
+    }
+
+    @Test
+    void resetCooldownMatchesForUnknownEmailAndEmailCodesAreAtomic() throws Exception {
+        String scene = EmailCodeService.SCENE_RESET;
+        String known = username + "@real-it.invalid";
+        String unknown = "missing-" + known;
+        String codeKey = "blog:email-code:" + scene + ":" + known;
+        String failKey = "blog:email-code:fail:" + scene + ":" + known;
+        redisKeys.addAll(List.of(codeKey, failKey, "captcha:count:password-reset:127.0.0.1"));
+        String expected = null;
+        for (var email : List.of(known, unknown)) {
+            // 比较相同来源计数下的两次请求，避免第四次请求本身触发图形验证。
+            captcha.clearAttempts("password-reset", "127.0.0.1");
+            String limit = "blog:email-code:limit:" + scene + ":" + email;
+            redisKeys.add(limit);
+            for (int attempt = 0; attempt < 2; attempt++) {
+                var response = send("POST", "/auth/password-reset-code", Map.of("email", email), null, null);
+                ok(response);
+                if (expected == null) expected = response.body();
+                assertEquals(expected, response.body());
+            }
+            assertTrue(redis.getExpire(limit) > 0);
+        }
+        await(() -> Boolean.TRUE.equals(redis.hasKey(codeKey)));
+        assertFalse(redis.hasKey("blog:email-code:" + scene + ":" + unknown));
+        String code = redis.opsForValue().get(codeKey);
+        assertNotNull(code);
+        assertFalse(emails.verify(scene, known, "not-the-code"));
+        assertTrue(redis.getExpire(failKey) > 0);
+        assertSingleWinner(() -> emails.verify(scene, known, code));
+        assertFalse(redis.hasKey(codeKey));
+
+        redis.delete("blog:email-code:limit:" + scene + ":" + known);
+        emails.sendCode(scene, known);
+        assertFalse(redis.hasKey(failKey));
+        for (int i = 0; i < 5; i++) assertFalse(emails.verify(scene, known, "not-the-code"));
+        assertFalse(redis.hasKey(codeKey));
+        assertFalse(redis.hasKey(failKey));
+    }
+
+    @Test
+    void onlyTheRecentlyExchangedGithubSessionCanSetTheInitialPassword() throws Exception {
+        long githubId = userId + 1000000L;
+        jdbc.update("UPDATE `user` SET github_id=?, password='' WHERE id=?", githubId, userId);
+        var login = auth.loginByGithub(githubId, username, username, null, null);
+        String code = oauth.store(login.get("access_token"));
+        String access = accessCookie(send("POST", "/auth/oauth/exchange", Map.of("code", code), null, null));
+        redisKeys.add(BlacklistJwtValidator.BLACKLIST_PREFIX + decoder.decode(access).getId());
+        String marker = "oauth:initial:" + TotpCrypto.hash(access);
+        redisKeys.add(marker);
+        assertTrue(redis.getExpire(marker) > 0 && redis.getExpire(marker) <= 300);
+        var body = Map.of("newPassword", "New-Password-123");
+        var other = send("PUT", "/auth/password/initial", body, token, null);
+        assertEquals("40068", body(other).path("code").asString());
+        var change = send("PUT", "/auth/password/initial", body, null, "AUTH_TOKEN=" + access);
+        ok(change);
+        assertEquals(2, change.headers().allValues("set-cookie").stream().filter(v -> v.contains("Max-Age=0")).count());
+        assertFalse(redis.hasKey(marker));
+        assertEquals(401, send("GET", "/auth/me", null, access, null).statusCode());
+        assertEquals(401, send("GET", "/auth/me", null, token, null).statusCode());
+        assertTrue(new BCryptPasswordEncoder().matches(body.get("newPassword"),
+                jdbc.queryForObject("SELECT password FROM `user` WHERE id=?", String.class, userId)));
+    }
+
+    private String accessCookie(HttpResponse<String> response) {
+        assertFalse(ok(response).has("access_token"));
+        return response.headers().allValues("set-cookie").stream()
+                .filter(s -> s.startsWith("AUTH_TOKEN=") && s.contains("HttpOnly"))
+                .findFirst().orElseThrow().split(";", 2)[0].substring("AUTH_TOKEN=".length());
+    }
+
     private String login(String captchaId,String captchaCode) throws Exception {
         Map<String,Object> payload=new HashMap<>(Map.of("username",username,"password",PASSWORD));
         if(captchaId!=null) {payload.put("captchaId",captchaId);payload.put("captchaCode",captchaCode);}
-        var response=send("POST","/auth/login",payload,null,null);String result=ok(response).path("access_token").asString();
+        var response=send("POST","/auth/login",payload,null,null);String result=accessCookie(response);
         assertTrue(response.headers().allValues("set-cookie").stream().anyMatch(s->s.contains("AUTH_TOKEN=")&&s.contains("HttpOnly")));
         redisKeys.add(BlacklistJwtValidator.BLACKLIST_PREFIX+decoder.decode(result).getId());return result;
     }
@@ -318,7 +437,7 @@ class InfrastructureRealIT {
                 var response = call.get(20, TimeUnit.SECONDS);
                 if (body(response).path("code").asString().equals("200")) {
                     successes++;
-                    String authenticated = body(response).path("data").path("access_token").asString();
+                    String authenticated = accessCookie(response);
                     redisKeys.add(BlacklistJwtValidator.BLACKLIST_PREFIX + decoder.decode(authenticated).getId());
                     assertEquals(username, ok(send("GET", "/auth/me", null, authenticated, null)).path("username").asString());
                 } else assertEquals("40081", body(response).path("code").asString());

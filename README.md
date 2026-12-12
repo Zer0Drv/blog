@@ -170,7 +170,13 @@ mvn spring-boot:run         # 或 java -jar target/blog-0.0.1-SNAPSHOT.jar
 2. 配置环境变量 `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`（`application-dev.yaml` 默认占位值 `replace-me`，仅保证无凭据时可启动）
 3. 回跳地址可用 `OAUTH_SUCCESS_REDIRECT` / `OAUTH_FAILURE_REDIRECT` 覆盖（默认 `http://localhost:5173/oauth/callback` 与 `/login?error=oauth_failed`）
 
-登录流程：前端直连 `/oauth2/authorization/github` → GitHub 授权 → 回调 `/login/oauth2/code/github` → 按 `github_id` 查库（不存在则自动注册，用户名 `gh_+login`，隐藏邮箱时用 `gh_{id}@oauth.local` 占位，密码留空仅能 OAuth 登录）→ 签发本站 JWT 并暂存一次性 code（Redis，TTL 60s）→ 302 回前端 `/oauth/callback?code=...` → 前端调 `POST /auth/oauth/exchange`（body `{"code":"..."}`）换取 HttpOnly Cookie（响应体仅含 `expiresIn`，不含 token）。
+登录流程：前端直连 `/oauth2/authorization/github` → GitHub 授权 → 回调 `/login/oauth2/code/github` → 按 `github_id` 查库（未绑定且邮箱没有被占用时自动注册，用户名 `gh_+login`，隐藏邮箱时用 `gh_{id}@oauth.local` 占位，密码留空仅能 OAuth 登录）→ 签发本站 JWT 并暂存一次性 code（Redis，TTL 60s）→ 302 回前端 `/oauth/callback?code=...` → 前端调 `POST /auth/oauth/exchange`（body `{"code":"..."}`）换取 HttpOnly Cookie（响应体仅含 `expiresIn`，不含 token）。
+
+GitHub 登录遇到已被其他账号使用的邮箱时会回跳登录失败页。用户需沿用原登录方式，现有账号不会被自动合并。纯 GitHub 账号在 OAuth 换码成功后 5 分钟内，可用同一会话请求 `PUT /auth/password/initial`，按注册密码规则提交 `{"newPassword":"..."}`。此凭证仅可使用一次，刷新登录态不会延长窗口。已设置密码的账号须使用原改密流程。初设成功后所有设备均需重新登录，随后可用新密码配置 TOTP 或管理其他设备。当前前端暂无初设入口。
+
+账号密码登录、邮箱注册、OAuth 换码及 TOTP 登录成功均通过 HttpOnly Cookie 下发访问和刷新凭证，响应体仅提供有效秒数 `data.expiresIn`。需要二次验证时仍返回 `mfa_required` 和 `challenge`，不建立已登录会话。修改密码会清除两种 Cookie。客户端若曾依赖响应体中的 JWT，升级前需改用 Cookie。
+
+配置 SMTP 后，验证码和评论通知默认使用 `spring.mail.username` 作为发件地址。若 SMTP 用户名不是邮箱，请设置 `BLOG_MAIL_FROM` 为服务商允许的发件地址。找回密码按邮箱统一执行 60 秒冷却，冷却中仍返回同一提示。验证码邮件异步投递，未注册邮箱和 OAuth 占位地址不会收到重置邮件。图形验证码按来源 IP 跨场景合计每 60 秒最多生成 30 次。
 
 ## 配置
 
@@ -193,6 +199,7 @@ mvn spring-boot:run         # 或 java -jar target/blog-0.0.1-SNAPSHOT.jar
 | | `ADMIN_BOOTSTRAP_ENABLED` | `true` | 初始管理员引导总开关 |
 | OAuth | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | `replace-me` | GitHub OAuth App 凭据 |
 | | `OAUTH_SUCCESS_REDIRECT` / `OAUTH_FAILURE_REDIRECT` | 见上文 | 登录回跳地址 |
+| 刷新 Cookie 路径 | `AUTH_REFRESH_COOKIE_PATH` | `/api/auth/refresh` | 直连后端时设为 `/auth/refresh`，下发与清除使用同一路径 |
 | 认证 Cookie | `AUTH_COOKIE_NAME` / `AUTH_COOKIE_SECURE` / `AUTH_COOKIE_SAME_SITE` | `AUTH_TOKEN` / `true` / `Strict` | 前后端跨站点部署时 SameSite 置 `None`（必须 HTTPS）；生产 `SECURE` 必须为 `true` |
 | 安全开关 | `TRUST_PROXY_HEADERS` | `false` | 仅部署在可信反向代理后时置 `true`（见下） |
 | | `CSRF_HEADER_CHECK_ENABLED` | `true` | mutating 请求强制 `X-Requested-With: XMLHttpRequest` |
@@ -267,18 +274,19 @@ src/main/java/com/zer0drv/blog/
 
 ## API 概览
 
-统一响应体 `Result<T>{code, data, message}`（`code == "200"` 成功）；分页统一 `PageResult<T>{records, total, page, size}`；登录/注册返回 `data.access_token`（过渡期保留）并同时 `Set-Cookie: AUTH_TOKEN`（HttpOnly）。`/admin/**` 由 SecurityConfig 统一 `hasRole("ADMIN")` 保护。**所有 mutating 请求（POST/PUT/DELETE/PATCH，认证入口除外）必须携带 `X-Requested-With: XMLHttpRequest` 头，缺失一律 403。**
+统一响应体 `Result<T>{code, data, message}`（`code == "200"` 成功）；分页统一 `PageResult<T>{records, total, page, size}`；认证成功后使用 HttpOnly Cookie，JSON 不回传 JWT。`/admin/**` 由 SecurityConfig 统一 `hasRole("ADMIN")` 保护。**依赖 Cookie 鉴权的 mutating 请求（POST/PUT/DELETE/PATCH）必须携带 `X-Requested-With: XMLHttpRequest` 头，缺失一律 403。**
 
 ### 认证与用户
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
 | POST | `/auth/email-code` | 发送注册邮箱验证码（同邮箱 60s 限一次） | 公开 |
-| POST | `/auth/register` | 邮箱验证码注册（成功即登录：返 token + Set-Cookie） | 公开 |
-| POST | `/auth/login` | 账号密码登录（返 token + Set-Cookie；IP+用户名双维度失败计数） | 公开 |
+| POST | `/auth/register` | 邮箱验证码注册（成功即登录，Set-Cookie） | 公开 |
+| POST | `/auth/login` | 账号密码登录（Set-Cookie；IP+用户名双维度失败计数） | 公开 |
 | POST | `/auth/logout` | 登出（token 加黑名单 + 清除 Cookie） | 登录 |
 | GET | `/auth/me` | 当前登录用户信息（前端用它判断登录态） | 登录 |
 | PUT | `/auth/password` | 修改密码（成功吊销全部历史 token） | 登录 |
+| PUT | `/auth/password/initial` | 纯 GitHub 账号初设密码，成功后清除 Cookie 并吊销全部会话 | 近期 OAuth 登录 |
 | POST | `/auth/password-reset-code` | 找回密码：发验证码（无论是否注册都返回「若该邮箱已注册，验证码已发送」） | 公开 |
 | POST | `/auth/password-reset` | 找回密码：验证码 + 新密码重置（成功吊销全部历史 token） | 公开 |
 | POST | `/auth/oauth/exchange` | OAuth 一次性换码：`{"code":"..."}` → Set-Cookie，body 仅 `expiresIn` | 公开 |

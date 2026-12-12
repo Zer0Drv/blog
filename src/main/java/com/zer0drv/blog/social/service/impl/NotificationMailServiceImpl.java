@@ -10,6 +10,7 @@ import com.zer0drv.blog.user.service.UserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.scheduling.annotation.Async;
@@ -33,6 +34,9 @@ public class NotificationMailServiceImpl implements NotificationMailService {
      * OAuth 注册用户占位邮箱后缀（非真实邮箱，不可投递）
      */
     private static final String OAUTH_PLACEHOLDER_SUFFIX = "@oauth.local";
+
+    @Value("${blog.mail.from:${spring.mail.username:}}")
+    private String from;
 
     private final UserService userService;
     private final ArticleCatalog articleCatalog;
@@ -76,6 +80,7 @@ public class NotificationMailServiceImpl implements NotificationMailService {
             String baseUrl = siteConfigValue("site.base_url", "http://localhost:5173");
             SimpleMailMessage message = new SimpleMailMessage();
             message.setTo(email);
+            message.setFrom(from);
             if (type == NotificationType.ARTICLE_FORCE_DELETED) {
                 // 违规强删：文章行已物理删除（articleId 为 null，summary 即被删标题），不拼详情链接
                 message.setSubject("【" + siteName + "】你的文章已被删除");

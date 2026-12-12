@@ -5,7 +5,6 @@ import com.zer0drv.blog.subscription.service.SubscriptionService;
 import com.zer0drv.blog.subscription.service.SubscriptionWorker;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
-import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
@@ -121,12 +120,13 @@ class SubscriptionIntegrationTests extends IntegrationTestSupport {
         mockMvc.perform(post("/subscriptions/email-confirm").header(HttpHeaders.AUTHORIZATION, bearer)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"000000\"}"))
                 .andExpect(jsonPath("$.code").value("40018"));
-        String key = "blog:email-code:article-subscription:" + name + "@it.local";
-        Mockito.when(redis.opsForValue().get(key)).thenReturn("123456");
+        mockEmailCode(redis, "article-subscription", name + "@it.local", "123456");
         mockMvc.perform(post("/subscriptions/email-confirm").header(HttpHeaders.AUTHORIZATION, bearer)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"123456\"}"))
                 .andExpect(jsonPath("$.code").value("200"));
-        Mockito.verify(redis).delete(key);
+        mockMvc.perform(post("/subscriptions/email-confirm").header(HttpHeaders.AUTHORIZATION, bearer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"123456\"}"))
+                .andExpect(jsonPath("$.code").value("40018"));
         long article = publish(author(), "PUBLIC", "PUBLISHED");
         worker.processPending();
         assertEquals("DEV", jdbcTemplate.queryForObject("SELECT mail_state FROM subscription_delivery WHERE article_id=? AND user_id=?", String.class, article, reader));

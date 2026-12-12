@@ -40,7 +40,7 @@ class TotpIntegrationTests extends IntegrationTestSupport {
         mockMvc.perform(get("/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + challenge)).andExpect(status().isUnauthorized());
         mockMvc.perform(post("/auth/totp/login").contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("challenge", challenge, "code", a.recovery.getFirst()))))
-                .andExpect(jsonPath("$.code").value("200")).andExpect(jsonPath("$.data.access_token").isNotEmpty())
+                .andExpect(jsonPath("$.code").value("200")).andExpect(jsonPath("$.data.access_token").doesNotExist())
                 .andExpect(header().exists("Set-Cookie"));
         assertThrows(BusinessException.class, () -> totp.complete(challenge, a.recovery.get(1)));
         assertEquals(9, totp.status(a.id).get("recoveryRemaining"));
@@ -140,7 +140,7 @@ class TotpIntegrationTests extends IntegrationTestSupport {
     @Test void actualEmailPasswordResetPreservesTotpAndInvalidatesPendingChallenge() throws Exception {
         var a = enabledAccount(); String challenge = totp.primary(a.id, null).get("challenge");
         String email = a.username + "@it.local";
-        org.mockito.Mockito.when(redis.opsForValue().get("blog:email-code:password_reset:" + email)).thenReturn("654321");
+        mockEmailCode(redis, "password_reset", email, "654321");
         mockMvc.perform(post("/auth/password-reset").contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(Map.of("email", email, "code", "654321", "newPassword", "New-password-1"))))
                 .andExpect(jsonPath("$.code").value("200"));

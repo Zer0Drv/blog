@@ -1,5 +1,6 @@
 package com.zer0drv.blog.auth.oauth2;
 
+import com.zer0drv.blog.auth.service.TotpCrypto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -40,5 +41,14 @@ public class OAuthCodeStore {
             return null;
         }
         return stringRedisTemplate.opsForValue().getAndDelete(CODE_KEY.formatted(code));
+    }
+
+    // 仅对 OAuth 换码成功的这次登录有效。刷新、密码登录或另一台设备不能沿用。
+    public void markRecentLogin(String token) {
+        stringRedisTemplate.opsForValue().set("oauth:initial:" + TotpCrypto.hash(token), "1", Duration.ofMinutes(5));
+    }
+
+    public boolean consumeRecentLogin(String token) {
+        return "1".equals(stringRedisTemplate.opsForValue().getAndDelete("oauth:initial:" + TotpCrypto.hash(token)));
     }
 }
