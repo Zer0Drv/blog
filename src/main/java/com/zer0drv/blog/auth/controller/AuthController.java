@@ -23,6 +23,8 @@ import io.github.linpeilie.Converter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -64,25 +66,23 @@ public class AuthController {
     }
 
     /**
-     * 邮箱验证码注册（成功即登录，返 token 并下发 HttpOnly Cookie）
+     * 邮箱验证码注册（成功即登录，下发 HttpOnly Cookie）
      */
     @PostMapping("/register")
-    public Result<Map<String, String>> register(@RequestBody @Valid RegisterDTO dto,
+    public Result<Map<String, Object>> register(@RequestBody @Valid RegisterDTO dto,
                                                 HttpServletRequest request, HttpServletResponse response) {
         String ip = IpUtils.clientIp(request);
         // 业务执行前校验图形验证码（未达阈值直接放行），注册尝试按来源 IP 计数
         captchaGuard.verifyAndRecord(CaptchaService.SCENE_REGISTER, ip, dto.getCaptchaId(), dto.getCaptchaCode());
         Map<String, String> tokens = authService.register(dto);
-        // blog-ui#13 契约第 1 条：注册成功统一下发 HttpOnly Cookie（响应体 access_token 过渡期保留）
-        authCookieService.writeTokenCookie(response, tokens.get("access_token"), request.getHeader("User-Agent"));
-        return Result.ok(tokens);
+        return finishLogin(tokens, request, response);
     }
 
     /**
-     * 账号密码登录（成功返 token 并下发 HttpOnly Cookie）
+     * 账号密码登录（成功后下发 HttpOnly Cookie）
      */
     @PostMapping("/login")
-    public Result<Map<String, String>> userLogin(@RequestBody @Valid UserLoginDTO dto,
+    public Result<Map<String, Object>> userLogin(@RequestBody @Valid UserLoginDTO dto,
                                                  HttpServletRequest request, HttpServletResponse response) {
         String ip = IpUtils.clientIp(request);
         // #4 兜底：IP 维度之外按用户名维度独立计数，伪造 XFF / 轮换代理 IP 无法绕过
@@ -90,10 +90,17 @@ public class AuthController {
         // 任一维度达阈值即强制校验图形验证码；登录成功清零双维度，失败（含验证码缺失/错误）双维度计数
         Map<String, String> tokens = captchaGuard.guarded(CaptchaService.SCENE_LOGIN, ip, userKey,
                 dto.getCaptchaId(), dto.getCaptchaCode(), () -> authService.userLogin(dto));
-        // blog-ui#13 契约第 1 条：登录成功统一下发 HttpOnly Cookie（响应体 access_token 过渡期保留）
-        if (tokens.containsKey("access_token")) authCookieService.writeTokenCookie(response, tokens.get("access_token"), request.getHeader("User-Agent"));
-        else authCookieService.clearTokenCookie(response);
-        return Result.ok(tokens);
+        return finishLogin(tokens, request, response);
+    }
+
+    private Result<Map<String, Object>> finishLogin(Map<String, String> result, HttpServletRequest request,
+                                                     HttpServletResponse response) {
+        if (result.containsKey("challenge")) {
+            authCookieService.clearTokenCookie(response);
+            return Result.ok(Map.of("mfa_required", "true", "challenge", result.get("challenge")));
+        }
+        authCookieService.writeTokenCookie(response, result.get("access_token"), request.getHeader("User-Agent"));
+        return Result.ok(Map.of("expiresIn", authCookieService.getExpiresInSeconds()));
     }
 
     /**
@@ -150,8 +157,21 @@ public class AuthController {
      * 修改密码（成功后该用户全部会话需重新登录，见 #9）
      */
     @PutMapping("/password")
-    public Result<Void> changePassword(@AuthenticationPrincipal Jwt jwt, @RequestBody @Valid ChangePasswordDTO dto) {
+    public Result<Void> changePassword(@AuthenticationPrincipal Jwt jwt, @RequestBody @Valid ChangePasswordDTO dto,
+                                       HttpServletResponse response) {
         authService.changePassword(jwt, dto);
+        authCookieService.clearTokenCookie(response);
+        return Result.ok();
+    }
+
+    public record InitialPassword(@NotBlank @Pattern(regexp = RegisterDTO.PASSWORD_PATTERN,
+            message = RegisterDTO.PASSWORD_MESSAGE) String newPassword) {}
+
+    @PutMapping("/password/initial")
+    public Result<Void> setInitialPassword(@AuthenticationPrincipal Jwt jwt, @RequestBody @Valid InitialPassword dto,
+                                           HttpServletResponse response) {
+        authService.setInitialPassword(jwt, dto.newPassword());
+        authCookieService.clearTokenCookie(response);
         return Result.ok();
     }
 
@@ -170,6 +190,7 @@ public class AuthController {
             authCookieService.clearTokenCookie(response);
             return Result.ok(Map.of("mfa_required", "true", "challenge", token.substring(4)));
         }
+        oAuthCodeStore.markRecentLogin(token);
         authCookieService.writeTokenCookie(response, token, request.getHeader("User-Agent"));
         return Result.ok(Map.of("expiresIn", authCookieService.getExpiresInSeconds()));
     }

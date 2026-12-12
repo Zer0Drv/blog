@@ -6,9 +6,11 @@ import com.zer0drv.blog.common.exception.BusinessException;
 import com.zer0drv.blog.common.response.StatusCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -34,8 +36,18 @@ public class CaptchaServiceImpl implements CaptchaService {
     private final StringRedisTemplate stringRedisTemplate;
     private final CaptchaProperties captchaProperties;
 
+    private static final RedisScript<Long> GENERATE_COUNT = RedisScript.of("""
+            local count = redis.call('INCR', KEYS[1])
+            if count == 1 then redis.call('EXPIRE', KEYS[1], 60) end
+            return count
+            """, Long.class);
+
     @Override
-    public Map<String, String> generate(String scene) {
+    public Map<String, String> generate(String scene, String ip) {
+        Long attempts = stringRedisTemplate.execute(GENERATE_COUNT, List.of("captcha:generate:" + ip));
+        if (attempts == null || attempts > 30) {
+            throw new BusinessException(StatusCode.CAPTCHA_TOO_FREQUENT);
+        }
         // 线段干扰验证码：160x60，4 位字符，30 条干扰线
         LineCaptcha captcha = CaptchaUtil.createLineCaptcha(160, 60, 4, 30);
         String captchaId = UUID.randomUUID().toString();
@@ -88,9 +100,7 @@ public class CaptchaServiceImpl implements CaptchaService {
             throw new BusinessException(StatusCode.CAPTCHA_REQUIRED);
         }
         String key = CODE_KEY.formatted(scene, captchaId);
-        String stored = stringRedisTemplate.opsForValue().get(key);
-        // 一次性：无论对错，校验一次即删
-        stringRedisTemplate.delete(key);
+        String stored = stringRedisTemplate.opsForValue().getAndDelete(key);
         if (stored == null || !stored.equalsIgnoreCase(captchaCode.trim())) {
             throw new BusinessException(StatusCode.CAPTCHA_REQUIRED.getCode(), "验证码错误或已过期，请重试");
         }

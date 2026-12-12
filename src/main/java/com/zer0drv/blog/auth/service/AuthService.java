@@ -45,6 +45,9 @@ public interface AuthService {
      */
     void changePassword(Jwt jwt, ChangePasswordDTO dto);
 
+    /** 仅已完成近期 GitHub 登录并且无密码的用户可设置初始密码。 */
+    void setInitialPassword(Jwt jwt, String newPassword);
+
     /**
      * 找回密码：发送验证码（#9：防注册状态枚举——无论邮箱是否注册都返回相同成功文案，
      * 仅已注册邮箱实际发码，未注册邮箱静默返回）
@@ -62,7 +65,7 @@ public interface AuthService {
     void resetPassword(PasswordResetDTO dto);
 
     /**
-     * GitHub OAuth 登录：已绑定用户直接签发 token；未绑定则自动注册（用户名 gh_+login 兜底去重，
+     * GitHub OAuth 登录：已绑定用户直接签发 token；未绑定且邮箱未占用则自动注册（用户名 gh_+login 兜底去重，
      * 邮箱为空时用 gh_{githubId}@oauth.local 占位以满足 uk_email 唯一约束）。
      *
      * @param githubId  GitHub 用户 id（attributes.id）

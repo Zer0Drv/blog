@@ -3,6 +3,10 @@ package com.zer0drv.blog.auth;
 import com.zer0drv.blog.auth.service.EmailCodeService;
 import com.zer0drv.blog.auth.service.impl.EmailCodeServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.mail.SimpleMailMessage;
+import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -16,16 +20,12 @@ import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * EmailCodeServiceImpl 纯单测（#3）：校验失败计数、5 次作废、成功消费清零。
+ * 验证码邮件与冷却。真实 Redis 的失败计数、并发消费由 InfrastructureRealIT 验证。
  *
  * @author Yoruhaki
  */
@@ -34,8 +34,7 @@ class EmailCodeServiceImplTest {
 
     private static final String SCENE = EmailCodeService.SCENE_RESET;
     private static final String EMAIL = "bob@example.com";
-    private static final String CODE_KEY = "blog:email-code:" + SCENE + ":" + EMAIL;
-    private static final String FAIL_KEY = "blog:email-code:fail:" + SCENE + ":" + EMAIL;
+    private static final String LIMIT_KEY = "blog:email-code:limit:" + SCENE + ":" + EMAIL;
 
     @Mock
     private StringRedisTemplate stringRedisTemplate;
@@ -53,50 +52,22 @@ class EmailCodeServiceImplTest {
     }
 
     @Test
-    void verify_correctCode_consumesAndClearsFailCounter() {
-        when(valueOperations.get(CODE_KEY)).thenReturn("123456");
-
-        assertTrue(emailCodeService.verify(SCENE, EMAIL, "123456"));
-
-        verify(stringRedisTemplate).delete(CODE_KEY);
-        verify(stringRedisTemplate).delete(FAIL_KEY);
-        verify(valueOperations, never()).increment(anyString());
+    void resetCooldownSharesEmailCaseAndExpires() {
+        when(valueOperations.setIfAbsent(LIMIT_KEY, "1", Duration.ofSeconds(60))).thenReturn(true, false);
+        assertTrue(emailCodeService.reserveReset(EMAIL));
+        assertFalse(emailCodeService.reserveReset("Bob@example.com"));
     }
 
     @Test
-    void verify_wrongCode_incrementsFailCounterWithTtl() {
-        when(valueOperations.get(CODE_KEY)).thenReturn("123456");
-        when(valueOperations.increment(FAIL_KEY)).thenReturn(1L);
-
-        assertFalse(emailCodeService.verify(SCENE, EMAIL, "000000"));
-
-        verify(valueOperations).increment(FAIL_KEY);
-        // 首次失败套上与验证码相同的 TTL
-        verify(stringRedisTemplate).expire(eq(FAIL_KEY), any(Duration.class));
-        // 未达上限不作废验证码
-        verify(stringRedisTemplate, never()).delete(CODE_KEY);
-    }
-
-    @Test
-    void verify_fifthFailure_invalidatesCode() {
-        when(valueOperations.get(CODE_KEY)).thenReturn("123456");
-        when(valueOperations.increment(FAIL_KEY)).thenReturn(5L);
-
-        assertFalse(emailCodeService.verify(SCENE, EMAIL, "000000"));
-
-        // 连续 5 次失败：验证码作废 + 失败计数清零，必须重新发送
-        verify(stringRedisTemplate).delete(CODE_KEY);
-        verify(stringRedisTemplate).delete(FAIL_KEY);
-    }
-
-    @Test
-    void verify_noStoredCode_countsAsFailure() {
-        when(valueOperations.get(CODE_KEY)).thenReturn(null);
-        when(valueOperations.increment(FAIL_KEY)).thenReturn(2L);
-
-        assertFalse(emailCodeService.verify(SCENE, EMAIL, "123456"));
-
-        verify(valueOperations).increment(FAIL_KEY);
-        verify(stringRedisTemplate, never()).delete(CODE_KEY);
+    void reservedResetUsesConfiguredFromAndSixDigits() {
+        var sender = org.mockito.Mockito.mock(JavaMailSender.class);
+        when(mailSenderProvider.getIfAvailable()).thenReturn(sender);
+        ReflectionTestUtils.setField(emailCodeService, "from", "blog@example.com");
+        emailCodeService.sendReservedReset(EMAIL);
+        var mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(sender).send(mail.capture());
+        assertEquals("blog@example.com", mail.getValue().getFrom());
+        assertEquals(EMAIL, mail.getValue().getTo()[0]);
+        assertTrue(mail.getValue().getText().matches(".*：[0-9]{6}，.*"));
     }
 }

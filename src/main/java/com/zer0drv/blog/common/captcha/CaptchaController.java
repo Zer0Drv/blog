@@ -27,8 +27,8 @@ public class CaptchaController {
      * 生成图形验证码：{ "captchaId": "uuid", "imageBase64": "data:image/png;base64,..." }
      */
     @GetMapping
-    public Result<Map<String, String>> captcha(@RequestParam String scene) {
-        return Result.ok(captchaService.generate(scene));
+    public Result<Map<String, String>> captcha(@RequestParam String scene, HttpServletRequest request) {
+        return Result.ok(captchaService.generate(scene, IpUtils.clientIp(request)));
     }
 
     /**

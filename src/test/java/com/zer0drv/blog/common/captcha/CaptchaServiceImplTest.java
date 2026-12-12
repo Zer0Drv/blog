@@ -53,7 +53,7 @@ class CaptchaServiceImplTest {
         // 未达阈值（2 < 5）：无验证码参数也直接放行，且不触碰验证码键
         when(valueOperations.get(COUNT_KEY)).thenReturn("2");
         assertDoesNotThrow(() -> captchaService.verify(SCENE, IP, null, null));
-        verify(stringRedisTemplate, never()).delete(org.mockito.ArgumentMatchers.startsWith("captcha:login:"));
+        verify(valueOperations, never()).getAndDelete(org.mockito.ArgumentMatchers.startsWith("captcha:login:"));
     }
 
     @Test
@@ -71,10 +71,10 @@ class CaptchaServiceImplTest {
         // 一次性：第一次校验通过即删，第二次（键已删）报「验证码错误或已过期」
         String codeKey = "captcha:%s:%s".formatted(SCENE, "id-1");
         when(valueOperations.get(COUNT_KEY)).thenReturn("5");
-        when(valueOperations.get(codeKey)).thenReturn("ABCD", (String) null);
+        when(valueOperations.getAndDelete(codeKey)).thenReturn("ABCD", (String) null);
 
         assertDoesNotThrow(() -> captchaService.verify(SCENE, IP, "id-1", "abcd"));
-        verify(stringRedisTemplate).delete(codeKey);
+        verify(valueOperations).getAndDelete(codeKey);
 
         BusinessException e = assertThrows(BusinessException.class,
                 () -> captchaService.verify(SCENE, IP, "id-1", "abcd"));
@@ -87,13 +87,13 @@ class CaptchaServiceImplTest {
         // 错误验证码：报错且一次性删除验证码键
         String codeKey = "captcha:%s:%s".formatted(SCENE, "id-2");
         when(valueOperations.get(COUNT_KEY)).thenReturn("5");
-        when(valueOperations.get(codeKey)).thenReturn("ABCD");
+        when(valueOperations.getAndDelete(codeKey)).thenReturn("ABCD");
 
         BusinessException e = assertThrows(BusinessException.class,
                 () -> captchaService.verify(SCENE, IP, "id-2", "WXYZ"));
         assertEquals("40066", e.getCode());
         assertEquals("验证码错误或已过期，请重试", e.getMessage());
-        verify(stringRedisTemplate).delete(codeKey);
+        verify(valueOperations).getAndDelete(codeKey);
     }
 
     @Test

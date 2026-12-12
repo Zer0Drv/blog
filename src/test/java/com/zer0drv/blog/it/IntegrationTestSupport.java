@@ -20,7 +20,6 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
-import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -182,12 +181,19 @@ public abstract class IntegrationTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("200"))
                 .andReturn();
-        String token = objectMapper.readTree(result.getResponse().getContentAsString())
-                .path("data").path("access_token").asString();
-        if (Objects.isNull(token) || token.isBlank()) {
-            throw new IllegalStateException("登录未返回 access_token");
-        }
-        return token;
+        org.junit.jupiter.api.Assertions.assertFalse(objectMapper.readTree(result.getResponse().getContentAsString())
+                .path("data").has("access_token"));
+        var cookie = result.getResponse().getCookie("AUTH_TOKEN");
+        org.junit.jupiter.api.Assertions.assertNotNull(cookie);
+        org.junit.jupiter.api.Assertions.assertTrue(cookie.isHttpOnly());
+        return cookie.getValue();
+    }
+
+    /** 模拟 Redis 单次执行的验证码比对。完整脚本行为由 InfrastructureRealIT 验证。 */
+    protected static void mockEmailCode(StringRedisTemplate redis, String scene, String email, String code) {
+        var keys = java.util.List.of("blog:email-code:" + scene + ":" + email, "blog:email-code:fail:" + scene + ":" + email);
+        Mockito.when(redis.execute(Mockito.<org.springframework.data.redis.core.script.RedisScript<Long>>any(),
+                Mockito.eq(keys), Mockito.eq(code), Mockito.eq("600"), Mockito.eq("5"))).thenReturn(1L, 0L);
     }
 
     /**

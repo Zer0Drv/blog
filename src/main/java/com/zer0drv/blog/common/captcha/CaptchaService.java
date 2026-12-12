@@ -46,7 +46,7 @@ public interface CaptchaService {
      *
      * @return { "captchaId": "uuid", "imageBase64": "data:image/png;base64,..." }
      */
-    Map<String, String> generate(String scene);
+    Map<String, String> generate(String scene, String ip);
 
     /**
      * 该来源当前是否必须先过图形验证码（计数达到阈值）
