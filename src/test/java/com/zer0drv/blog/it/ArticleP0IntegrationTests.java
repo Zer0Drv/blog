@@ -110,9 +110,9 @@ class ArticleP0IntegrationTests extends IntegrationTestSupport {
                         .header(HttpHeaders.AUTHORIZATION, bearerOf(other)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("40301"));
-        // 匿名：GET /articles/** 为 permitAll 路径，@PreAuthorize 拒绝走 GlobalExceptionHandler（200 + 40300）
+        // 匿名：GET /articles/** 为 permitAll 路径，@PreAuthorize 拒绝走 GlobalExceptionHandler（403 + 40300）
         mockMvc.perform(get("/articles/{id}/versions", articleId))
-                .andExpect(status().isOk())
+                .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("40300"));
     }
 
@@ -402,7 +402,7 @@ class ArticleP0IntegrationTests extends IntegrationTestSupport {
                         .content("{\"content\":\"x\"}"))
                 .andExpect(jsonPath("$.code").value("40301"));
         mockMvc.perform(get("/articles/{id}/autosave", articleId))
-                .andExpect(status().isOk())
+                .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("40300"));
     }
 }

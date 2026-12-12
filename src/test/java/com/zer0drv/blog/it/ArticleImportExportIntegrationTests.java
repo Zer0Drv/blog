@@ -233,7 +233,7 @@ class ArticleImportExportIntegrationTests extends IntegrationTestSupport {
         seedUser(userName, "普通用户", "USER");
         mockMvc.perform(get("/articles/export").param("ids", String.valueOf(articleId))
                         .header(HttpHeaders.AUTHORIZATION, bearerOf(userName)))
-                .andExpect(status().isOk())
+                .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("40300"));
 
         // ids 为空 → 40023
@@ -466,12 +466,12 @@ class ArticleImportExportIntegrationTests extends IntegrationTestSupport {
         mockMvc.perform(multipart("/articles/import").file(file))
                 .andExpect(status().isUnauthorized());
 
-        // 普通 USER：@PreAuthorize 拒绝走 GlobalExceptionHandler，HTTP 200 + 业务码 40300
+        // 普通 USER：@PreAuthorize 拒绝走 GlobalExceptionHandler，HTTP 403 + 业务码 40300
         String username = unique("it_imp_user_");
         seedUser(username, "普通用户", "USER");
         mockMvc.perform(multipart("/articles/import").file(file)
                         .header(HttpHeaders.AUTHORIZATION, bearerOf(username)))
-                .andExpect(status().isOk())
+                .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("40300"));
     }
 }
