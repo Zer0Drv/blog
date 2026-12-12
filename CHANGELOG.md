@@ -43,6 +43,8 @@
 
 - 补齐 README 的 V13–V16 迁移清单与 v1.1.0 交付范围，区分顺延需求、质量验证和业务数据恢复边界（Refs [#58](https://github.com/Zer0Drv/blog/issues/58)）。
 
+- 分类改父级时拒绝自身、后代及循环分支；删除分类时一并检查文章工作稿引用，避免再次发布失败（Refs #150，Refs #151，[存量检查](docs/category-integrity.md)）。
+
 ## [1.1.0] - 2026-10-16
 
 ### Added

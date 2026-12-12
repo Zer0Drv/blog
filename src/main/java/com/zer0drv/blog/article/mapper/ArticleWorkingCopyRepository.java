@@ -1,5 +1,6 @@
 package com.zer0drv.blog.article.mapper;
 
+import com.zer0drv.blog.article.api.ArticleCategoryReferences;
 import com.zer0drv.blog.article.domain.Article;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -12,7 +13,7 @@ import java.util.List;
 /** Access is serialized by the parent article row lock. */
 @Repository
 @RequiredArgsConstructor
-public class ArticleWorkingCopyRepository {
+public class ArticleWorkingCopyRepository implements ArticleCategoryReferences {
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
 
@@ -45,6 +46,19 @@ public class ArticleWorkingCopyRepository {
                 article.getId(), article.getTitle(), article.getSlug(), article.getSummary(), article.getContent(),
                 article.getEditorType(), article.getCover(), article.getCategoryId(), json.writeValueAsString(tagIds),
                 article.getVisibility(), article.getAccessPasswordHash(), article.getPublishTime());
+    }
+
+    @Override
+    public boolean isReferenced(long categoryId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM article WHERE deleted=0 AND category_id=?)
+                    OR EXISTS (SELECT 1 FROM article_working_copy w JOIN article a ON a.id=w.article_id
+                               WHERE a.deleted=0 AND w.category_id=?)
+                """, Boolean.class, categoryId, categoryId));
+    }
+
+    public void clearCategory(long id) {
+        jdbc.update("UPDATE article_working_copy SET category_id=NULL WHERE article_id=?", id);
     }
 
     public void delete(long id) { jdbc.update("DELETE FROM article_working_copy WHERE article_id=?", id); }

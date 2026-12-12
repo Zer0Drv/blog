@@ -81,6 +81,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * @author Yoruhaki
@@ -563,8 +564,20 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
             throw new BusinessException(StatusCode.ARTICLE_NOT_EXIST);
         }
         assertAuthorOrAdmin(article, jwt);
-        // 恢复回草稿态，不直接上线
+        // 回收站不阻止分类删除。按 ID 顺序与改树事务取锁，恢复时仅移除已失效的引用。
+        var copy = workingCopies.find(id);
+        Long draftCategory = copy == null ? null : copy.article().getCategoryId();
+        var missing = Stream.of(article.getCategoryId(), draftCategory)
+                .filter(Objects::nonNull).distinct().sorted()
+                .filter(categoryId -> categoryMapper.lockActiveId(categoryId) == null).toList();
         baseMapper.restoreDeleted(id);
+        if (article.getCategoryId() != null && missing.contains(article.getCategoryId())) {
+            baseMapper.update(null, Wrappers.lambdaUpdate(Article.class)
+                    .set(Article::getCategoryId, null).eq(Article::getId, id));
+        }
+        if (draftCategory != null && missing.contains(draftCategory)) {
+            workingCopies.clearCategory(id);
+        }
     }
 
     @Override
@@ -682,6 +695,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         editable.setContent(sanitizeContent(snapshot.getContent(), snapshot.getEditorType()));
         editable.setContentText(toPlainText(editable.getContent()));
         editable.setEditorType(snapshot.getEditorType()); editable.setCover(snapshot.getCover() == null ? "" : snapshot.getCover());
+        lockCategory(snapshot.getCategoryId());
         editable.setCategoryId(snapshot.getCategoryId());
         List<Long> tags = articleTagMapper.selectList(Wrappers.lambdaQuery(ArticleTag.class).eq(ArticleTag::getArticleId, id))
                 .stream().map(ArticleTag::getTagId).toList();
@@ -902,6 +916,13 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         return vo;
     }
 
+    /** 校验至事务提交期间禁止分类被删除，包括自动保存和历史版本恢复。 */
+    private void lockCategory(Long id) {
+        if (id != null && categoryMapper.lockActiveId(id) == null) {
+            throw new BusinessException(StatusCode.CATEGORY_NOT_EXIST);
+        }
+    }
+
     /**
      * 校验保存入参：编辑器类型、分类存在性、标签存在性
      */
@@ -909,12 +930,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         if (!EditorType.isValid(dto.getEditorType())) {
             throw new BusinessException(StatusCode.EDITOR_TYPE_INVALID);
         }
-        if (Objects.nonNull(dto.getCategoryId())) {
-            Category category = categoryMapper.selectById(dto.getCategoryId());
-            if (Objects.isNull(category)) {
-                throw new BusinessException(StatusCode.CATEGORY_NOT_EXIST);
-            }
-        }
+        lockCategory(dto.getCategoryId());
         if (Objects.nonNull(dto.getTagIds()) && !dto.getTagIds().isEmpty()) {
             List<Tag> tags = tagMapper.selectByIds(dto.getTagIds());
             if (tags.size() != dto.getTagIds().stream().distinct().count()) {
